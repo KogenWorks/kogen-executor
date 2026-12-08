@@ -473,7 +473,7 @@ func (a *adapter) downloadBinary(ctx context.Context, source, file string, want 
 		return "", false, classify(ctx)
 	}
 	if stalled && (copyErr != nil || n < want.size) {
-		return "", false, fail("connection stalled")
+		return "", true, fail("connection stalled")
 	}
 	if writer.err != nil {
 		return "", false, localWriteFailure("write", file, writer.err)

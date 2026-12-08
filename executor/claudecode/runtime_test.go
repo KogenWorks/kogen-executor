@@ -522,6 +522,7 @@ func TestDownloadIdleProgressAndStall(t *testing.T) {
 			home := t.TempDir()
 			a := installer(home, nil)
 			a.setDownloadIdleTimeoutForTest(200 * time.Millisecond)
+			a.setDownloadRetryDelayForTest(10 * time.Millisecond)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			result := make(chan error, 1)
@@ -536,8 +537,11 @@ func TestDownloadIdleProgressAndStall(t *testing.T) {
 			}
 			if tc.stalled {
 				e := wantError(t, err, "executor/unavailable")
-				if !strings.Contains(e.Detail, s.URL) || !strings.Contains(e.Detail, "stalled") {
+				if !strings.Contains(e.Detail, s.URL) || !strings.Contains(e.Detail, "stalled") || !strings.Contains(e.Detail, "3 attempts") {
 					t.Fatalf("detail %q", e.Detail)
+				}
+				if n := s.downloads.Load(); n != 3 {
+					t.Fatalf("binary requests %d, want 3", n)
 				}
 				if names := entries(t, Root(home)); strings.Join(names, " ") != "config install.lock" {
 					t.Fatalf("entries %v", names)
@@ -607,8 +611,8 @@ func TestDownloadLateEndAfterIdleExpiry(t *testing.T) {
 			a.setDownloadIdleTimeoutForTest(200 * time.Millisecond)
 			file := filepath.Join(t.TempDir(), "claude")
 			digest, retry, err := a.downloadBinary(context.Background(), "http://127.0.0.1:9/claude", file, want)
-			if retry {
-				t.Fatalf("retry: %v", err)
+			if retry != tc.stalled {
+				t.Fatalf("retry %v, want %v: %v", retry, tc.stalled, err)
 			}
 			if !tc.stalled {
 				got, e := os.ReadFile(file)
