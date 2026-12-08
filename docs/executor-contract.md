@@ -21,8 +21,10 @@ Kogen's flags and runtime configuration directory determine model and route even
 An error result reporting Claude Code provider overload or temporary unavailability is
 `executor/provider_unavailable`, distinct from startup `executor/unavailable`. Its
 bounded, redacted detail identifies the provider diagnostic and is also reported in
-`executor_round_failed`. The session remains failed, cannot continue, and offers no
-exact resume; the adapter does not retry or switch routes.
+`executor_round_failed`. A provider overload is rerun at most twice after the bounded
+backoff, like a Cloudflare challenge, and is reported as `executor/provider_unavailable`
+only when it persists. The session remains failed, cannot continue, and offers no
+exact resume; the adapter does not switch routes.
 
 ## Round usage
 

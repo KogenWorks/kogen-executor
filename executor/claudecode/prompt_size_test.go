@@ -69,6 +69,7 @@ func TestPromptTooLongIsAContextResult(t *testing.T) {
 }
 
 func TestPromptTooLongClassification(t *testing.T) {
+	fastBackoff(t)
 	for _, tc := range []struct {
 		name, assistant string
 		result          map[string]any

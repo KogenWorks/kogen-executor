@@ -34,6 +34,7 @@ func TestUsageLimitClassification(t *testing.T) {
 }
 
 func TestUsageLimitOtherErrors(t *testing.T) {
+	fastBackoff(t)
 	for _, tc := range []struct {
 		name, assistant, want string
 		cfg                   fakeConfig

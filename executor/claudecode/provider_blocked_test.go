@@ -65,6 +65,25 @@ func TestCloudflareChallengeRecoversOnRetry(t *testing.T) {
 	}
 }
 
+func TestProviderOverloadRecoversOnRetry(t *testing.T) {
+	fastBackoff(t)
+	h := newHarness(t, fakeConfig{Script: oneRound(finishRound), Result: map[string]any{"is_error": true, "terminal_reason": "api_error", "result": "API Error: 529 overloaded_error"}, ResultOn: []int{1}})
+	res, err := h.startOK().Round(context.Background(), executor.Input{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Ending != executor.EndFinish {
+		t.Fatalf("ending %v", res.Ending)
+	}
+	retries := h.eventsNamed("executor_round_retry")
+	if len(retries) != 1 || retries[0]["reason"] != "provider_unavailable" || retries[0]["attempt"] != 2 {
+		t.Fatalf("retry events: %#v", retries)
+	}
+	if got := len(h.eventsNamed("executor_round_failed")); got != 0 {
+		t.Fatalf("failed events: %d", got)
+	}
+}
+
 func TestCloudflareRetryResumesLaterRound(t *testing.T) {
 	fastBackoff(t)
 	h := newHarness(t, fakeConfig{Script: oneRound(finishRound), Result: cloudflareResult(cloudflareText), ResultOn: []int{2}})

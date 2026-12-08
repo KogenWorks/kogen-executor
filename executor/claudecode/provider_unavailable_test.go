@@ -10,6 +10,7 @@ import (
 )
 
 func TestProviderUnavailableResults(t *testing.T) {
+	fastBackoff(t)
 	for _, tc := range []struct {
 		name, assistant string
 		result          map[string]any
@@ -43,6 +44,7 @@ func TestProviderUnavailableResults(t *testing.T) {
 }
 
 func TestProviderUnavailableBoundedEvent(t *testing.T) {
+	fastBackoff(t)
 	text := strings.Repeat("é", 600) + " API Error: 529 " + strings.Repeat("é", 1000)
 	h := newHarness(t, fakeConfig{Script: oneRound(finishRound), Result: map[string]any{"is_error": true, "terminal_reason": "api_error", "result": text}})
 	s := h.startOK()
@@ -65,6 +67,7 @@ func TestProviderUnavailableBoundedEvent(t *testing.T) {
 }
 
 func TestProviderUnavailableLongStatusDiagnostic(t *testing.T) {
+	fastBackoff(t)
 	text := "API Error:" + strings.Repeat(" ", 1500) + "529"
 	h := newHarness(t, fakeConfig{Script: oneRound(finishRound), Result: map[string]any{"is_error": true, "terminal_reason": "api_error", "result": text}})
 	_, err := h.startOK().Round(context.Background(), executor.Input{})
