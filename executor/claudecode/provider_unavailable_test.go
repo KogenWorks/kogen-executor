@@ -101,6 +101,55 @@ func TestProviderUnavailableResults(t *testing.T) {
 	}
 }
 
+func TestProviderUnavailableRateLimitResults(t *testing.T) {
+	fastBackoff(t)
+	ev := func(status any) map[string]any {
+		info := map[string]any{"rateLimitType": "five_hour"}
+		if status != nil {
+			info["status"] = status
+		}
+		return map[string]any{"type": "rate_limit_event", "rate_limit_info": info}
+	}
+	for _, tc := range []struct {
+		name   string
+		events []map[string]any
+		result map[string]any
+		want   string
+		detail string
+	}{
+		{"allowed", []map[string]any{ev("allowed")}, nil, "executor/provider_unavailable", "rate limit (status allowed)"},
+		{"allowed_warning", []map[string]any{ev("allowed_warning")}, nil, "executor/provider_unavailable", "rate limit (status allowed_warning)"},
+		{"allowed text", []map[string]any{ev("allowed")}, map[string]any{"result": "Rate limit reached"}, "executor/provider_unavailable", "rate limit (status allowed)"},
+		{"allowed_warning text", []map[string]any{ev("allowed_warning")}, map[string]any{"result": "Rate limit reached"}, "executor/provider_unavailable", "rate limit (status allowed_warning)"},
+		{"rejected", []map[string]any{ev("rejected")}, nil, "executor/usage_limit", ""},
+		{"allowed then rejected", []map[string]any{ev("allowed"), ev("rejected")}, nil, "executor/usage_limit", ""},
+		{"no event", nil, nil, "executor/usage_limit", ""},
+		{"event without status", []map[string]any{ev(nil)}, nil, "executor/usage_limit", ""},
+		{"allowed then no status", []map[string]any{ev("allowed"), ev(nil)}, nil, "executor/usage_limit", ""},
+		{"allowed then empty status", []map[string]any{ev("allowed"), ev("")}, nil, "executor/usage_limit", ""},
+		{"allowed usage limit", []map[string]any{ev("allowed")}, map[string]any{"result": "Usage limit reached"}, "executor/usage_limit", ""},
+		{"allowed usage_limit", []map[string]any{ev("allowed")}, map[string]any{"errors": []string{"usage_limit"}}, "executor/usage_limit", ""},
+		{"allowed quota exceeded", []map[string]any{ev("allowed")}, map[string]any{"result": "Quota exceeded"}, "executor/usage_limit", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := map[string]any{"is_error": true, "subtype": "success", "terminal_reason": "api_error"}
+			for k, v := range tc.result {
+				result[k] = v
+			}
+			rounds := make([][]map[string]any, 3)
+			for i := range rounds {
+				rounds[i] = tc.events
+			}
+			h := newHarness(t, fakeConfig{Script: oneRound(finishRound), AssistantError: "rate_limit", RoundEvents: rounds, Result: result})
+			_, err := h.startOK().Round(context.Background(), executor.Input{})
+			e := wantError(t, err, tc.want)
+			if tc.detail != "" && e.Detail != "Claude Code provider unavailable: "+tc.detail {
+				t.Fatalf("detail: %q, want %q", e.Detail, tc.detail)
+			}
+		})
+	}
+}
+
 func TestProviderUnavailableBoundedEvent(t *testing.T) {
 	fastBackoff(t)
 	text := strings.Repeat("é", 600) + " API Error: 529 " + strings.Repeat("é", 1000)

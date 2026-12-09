@@ -58,12 +58,13 @@ type roundRun struct {
 	compactions int
 	result      map[string]any // the result event, once seen
 
-	authFailed     bool // an assistant event carried error authentication_failed
-	overloaded     bool
-	rateLimited    bool
-	rateLimitCount int
-	rateLimitInfo  map[string]any
-	pending        map[string]bool
+	authFailed             bool // an assistant event carried error authentication_failed
+	overloaded             bool
+	rateLimited            bool
+	rateLimitCount         int
+	rateLimitInfo          map[string]any
+	rateLimitLastHasStatus bool
+	pending                map[string]bool
 
 	// Round profile: observation only, reported in the terminal event.
 	started           time.Time // the round's run state was created
@@ -203,7 +204,9 @@ func (r *roundRun) lineReceived(b, received []byte) error {
 	case "rate_limit_event":
 		r.rateLimitCount++
 		info, _ := ev["rate_limit_info"].(map[string]any)
-		if status, ok := info["status"].(string); ok && status != "" {
+		status, ok := info["status"].(string)
+		r.rateLimitLastHasStatus = ok && status != ""
+		if r.rateLimitLastHasStatus {
 			snapshot := map[string]any{"status": limitPrefix(status)}
 			if typ, ok := info["rateLimitType"].(string); ok {
 				snapshot["rateLimitType"] = limitPrefix(typ)
@@ -747,6 +750,11 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro
 				return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "usage-limit result left tool calls unfinished; continuation is unsafe")
 			}
 			reason = executor.ReasonUsageLimit
+			// A momentary rate limit (the last rate-limit event is not rejected, and no
+			// usage-limit or quota wording) is transient: the round loop reruns it.
+			if status, _ := r.rateLimitInfo["status"].(string); r.rateLimitLastHasStatus && status != "" && status != "rejected" && !hardUsageLimitText(res["result"]) && !hardUsageLimitText(res["errors"]) {
+				return executor.RoundResult{}, executor.Fail(executor.ReasonProviderUnavailable, "Claude Code provider unavailable: rate limit (status "+status+")")
+			}
 		}
 		if reason == executor.ReasonFailed && isErr && !r.authFailed && !authFailedText(res) {
 			diagnostic := providerDiagnostic(res["result"])
@@ -1223,6 +1231,22 @@ func usageLimitText(v any) bool {
 	case []any:
 		for _, item := range x {
 			if usageLimitText(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hardUsageLimitText recognizes usage-limit or quota wording, which is not transient.
+func hardUsageLimitText(v any) bool {
+	switch x := v.(type) {
+	case string:
+		t := strings.ToLower(x)
+		return strings.Contains(t, "usage limit") || strings.Contains(t, "usage_limit") || strings.Contains(t, "quota exceeded")
+	case []any:
+		for _, item := range x {
+			if hardUsageLimitText(item) {
 				return true
 			}
 		}

@@ -25,7 +25,12 @@ bounded, redacted detail identifies the provider diagnostic and is also reported
 `executor_round_failed`. A provider overload is rerun at most twice after the bounded
 backoff, like a Cloudflare challenge, and is reported as `executor/provider_unavailable`
 only when it persists. The session remains failed, cannot continue, and offers no
-exact resume; the adapter does not switch routes.
+exact resume; the adapter does not switch routes. A rate limit whose last
+rate-limit event has a status other than `rejected`, and whose result text and errors
+hold no usage-limit or quota wording, is likewise `executor/provider_unavailable`
+(detail `rate limit (status <status>)`) and is rerun; a `rejected` status, no
+rate-limit event with a status, or usage-limit or `quota exceeded` wording stays
+`executor/usage_limit` and is not rerun.
 
 ## Round usage
 
