@@ -22,10 +22,10 @@ An error result reporting a provider overload, temporary unavailability, a 5xx A
 (`EAI_AGAIN`, `ENOTFOUND`, `ETIMEDOUT`, `EPIPE`) or `fetch failed` is
 `executor/provider_unavailable`, distinct from startup `executor/unavailable`. Its
 bounded, redacted detail identifies the provider diagnostic and is also reported in
-`executor_round_failed`. A provider overload is rerun at most twice after the bounded
-backoff, like a Cloudflare challenge, and is reported as `executor/provider_unavailable`
-only when it persists. The session remains failed, cannot continue, and offers no
-exact resume; the adapter does not switch routes. A numeric API status of 408 or
+`executor_round_failed`. A provider overload is run at most five times in all, with waits of
+one, two, four and eight minutes before the later runs, like a Cloudflare challenge,
+and is reported as `executor/provider_unavailable` only when it persists. The session
+remains failed, cannot continue, and offers no exact resume; the adapter does not switch routes. A numeric API status of 408 or
 429, like 500 to 599, is also `executor/provider_unavailable` and rerun when no
 usage-limit or quota wording is present; existing text diagnostics take precedence.
 A rate limit whose last

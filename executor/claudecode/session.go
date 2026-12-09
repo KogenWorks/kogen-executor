@@ -575,9 +575,9 @@ func trimEOL(b []byte) []byte {
 	return b
 }
 
-// blockedBackoff are the waits before the second and third try of a round that met a Cloudflare
-// challenge or a provider overload: three tries over three minutes.
-var blockedBackoff = []time.Duration{time.Minute, 2 * time.Minute}
+// blockedBackoff are the waits before the second through fifth tries of a round that met a
+// Cloudflare challenge or a provider overload: five tries over fifteen minutes.
+var blockedBackoff = []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute}
 
 // retryReason names the reason of a failure that is run again, or "" for any other failure.
 func retryReason(err error) string {

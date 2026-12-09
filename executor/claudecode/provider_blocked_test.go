@@ -115,11 +115,15 @@ func TestGenuine401StaysAuthRefusedWithoutRetry(t *testing.T) {
 }
 
 func TestBlockedBackoffIsBounded(t *testing.T) {
+	want := []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute}
+	if !slices.Equal(blockedBackoff, want) {
+		t.Fatalf("backoff: %v, want %v", blockedBackoff, want)
+	}
 	var total time.Duration
 	for _, d := range blockedBackoff {
 		total += d
 	}
-	if len(blockedBackoff)+1 != 3 || total < 2*time.Minute || total > 5*time.Minute {
+	if len(blockedBackoff)+1 != 5 || total != 15*time.Minute {
 		t.Fatalf("%d tries over %v", len(blockedBackoff)+1, total)
 	}
 }
