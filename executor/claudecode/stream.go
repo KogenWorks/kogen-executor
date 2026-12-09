@@ -750,10 +750,17 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro
 				return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "usage-limit result left tool calls unfinished; continuation is unsafe")
 			}
 			reason = executor.ReasonUsageLimit
-			// A momentary rate limit (the last rate-limit event is not rejected, and no
-			// usage-limit or quota wording) is transient: the round loop reruns it.
-			if status, _ := r.rateLimitInfo["status"].(string); r.rateLimitLastHasStatus && status != "" && status != "rejected" && !hardUsageLimitText(res["result"]) && !hardUsageLimitText(res["errors"]) {
-				return executor.RoundResult{}, executor.Fail(executor.ReasonProviderUnavailable, "Claude Code provider unavailable: rate limit (status "+status+")")
+			// A momentary rate limit is transient unless explicit usage-limit or quota
+			// wording is present. Rejected limits must have a reset within 120 seconds.
+			if status, _ := r.rateLimitInfo["status"].(string); r.rateLimitLastHasStatus && status != "" && !hardUsageLimitText(res["result"]) && !hardUsageLimitText(res["errors"]) {
+				transient := status != "rejected"
+				if reset, ok := r.rateLimitInfo["resetsAt"].(json.Number); status == "rejected" && ok {
+					seconds, err := reset.Float64()
+					transient = err == nil && seconds <= float64(time.Now().UnixNano())/1e9+120
+				}
+				if transient {
+					return executor.RoundResult{}, executor.Fail(executor.ReasonProviderUnavailable, "Claude Code provider unavailable: rate limit (status "+status+")")
+				}
 			}
 		}
 		if reason == executor.ReasonFailed && isErr && !r.authFailed && !authFailedText(res) {

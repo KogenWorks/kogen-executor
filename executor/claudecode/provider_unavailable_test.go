@@ -3,8 +3,10 @@ package claudecode
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/KogenAI/kogen-executor/executor"
@@ -120,6 +122,12 @@ func TestProviderUnavailableRateLimitResults(t *testing.T) {
 		}
 		return map[string]any{"type": "rate_limit_event", "rate_limit_info": info}
 	}
+	resetEvent := func(status string, reset int64) map[string]any {
+		event := ev(status)
+		event["rate_limit_info"].(map[string]any)["resetsAt"] = reset
+		return event
+	}
+	now := time.Now().Unix()
 	for _, tc := range []struct {
 		name   string
 		events []map[string]any
@@ -132,6 +140,22 @@ func TestProviderUnavailableRateLimitResults(t *testing.T) {
 		{"allowed text", []map[string]any{ev("allowed")}, map[string]any{"result": "Rate limit reached"}, "executor/provider_unavailable", "rate limit (status allowed)"},
 		{"allowed_warning text", []map[string]any{ev("allowed_warning")}, map[string]any{"result": "Rate limit reached"}, "executor/provider_unavailable", "rate limit (status allowed_warning)"},
 		{"rejected", []map[string]any{ev("rejected")}, nil, "executor/usage_limit", ""},
+		{"rejected 30 seconds", []map[string]any{resetEvent("rejected", now+30)}, nil, "executor/provider_unavailable", "rate limit (status rejected)"},
+		{"rejected 100 seconds", []map[string]any{resetEvent("rejected", now+100)}, nil, "executor/provider_unavailable", "rate limit (status rejected)"},
+		{"rejected 119 seconds", []map[string]any{resetEvent("rejected", now+119)}, nil, "executor/provider_unavailable", "rate limit (status rejected)"},
+		{"rejected 120 seconds", []map[string]any{resetEvent("rejected", now+120)}, nil, "executor/provider_unavailable", "rate limit (status rejected)"},
+		{"rejected past", []map[string]any{resetEvent("rejected", now-60)}, nil, "executor/provider_unavailable", "rate limit (status rejected)"},
+		{"rejected epoch zero", []map[string]any{resetEvent("rejected", 0)}, nil, "executor/provider_unavailable", "rate limit (status rejected)"},
+		{"rejected 150 seconds", []map[string]any{resetEvent("rejected", now+150)}, nil, "executor/usage_limit", ""},
+		{"rejected one hour", []map[string]any{resetEvent("rejected", now+3600)}, nil, "executor/usage_limit", ""},
+		{"allowed then rejected soon", []map[string]any{ev("allowed"), resetEvent("rejected", now+30)}, nil, "executor/provider_unavailable", "rate limit (status rejected)"},
+		{"allowed reset then rejected without reset", []map[string]any{resetEvent("allowed", now+30), ev("rejected")}, nil, "executor/usage_limit", ""},
+		{"rejected soon result usage limit", []map[string]any{resetEvent("rejected", now+30)}, map[string]any{"result": "usage limit"}, "executor/usage_limit", ""},
+		{"rejected soon errors usage limit", []map[string]any{resetEvent("rejected", now+30)}, map[string]any{"errors": []string{"usage limit"}}, "executor/usage_limit", ""},
+		{"rejected soon result usage_limit", []map[string]any{resetEvent("rejected", now+30)}, map[string]any{"result": "usage_limit"}, "executor/usage_limit", ""},
+		{"rejected soon errors usage_limit", []map[string]any{resetEvent("rejected", now+30)}, map[string]any{"errors": []string{"usage_limit"}}, "executor/usage_limit", ""},
+		{"rejected soon result quota exceeded", []map[string]any{resetEvent("rejected", now+30)}, map[string]any{"result": "quota exceeded"}, "executor/usage_limit", ""},
+		{"rejected soon errors quota exceeded", []map[string]any{resetEvent("rejected", now+30)}, map[string]any{"errors": []string{"quota exceeded"}}, "executor/usage_limit", ""},
 		{"allowed then rejected", []map[string]any{ev("allowed"), ev("rejected")}, nil, "executor/usage_limit", ""},
 		{"no event", nil, nil, "executor/usage_limit", ""},
 		{"event without status", []map[string]any{ev(nil)}, nil, "executor/usage_limit", ""},
@@ -142,6 +166,13 @@ func TestProviderUnavailableRateLimitResults(t *testing.T) {
 		{"allowed quota exceeded", []map[string]any{ev("allowed")}, map[string]any{"result": "Quota exceeded"}, "executor/usage_limit", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Calculate future resets for this case, not for the start of the entire table.
+			for _, event := range tc.events {
+				info := event["rate_limit_info"].(map[string]any)
+				if reset, ok := info["resetsAt"].(int64); ok && reset != 0 {
+					info["resetsAt"] = time.Now().Unix() + (reset - now)
+				}
+			}
 			result := map[string]any{"is_error": true, "subtype": "success", "terminal_reason": "api_error"}
 			for k, v := range tc.result {
 				result[k] = v
@@ -236,5 +267,25 @@ func TestProviderConnectionMentionInSuccess(t *testing.T) {
 				t.Fatalf("unexpected retries: %#v", retries)
 			}
 		})
+	}
+}
+
+func TestProviderUnavailableRejectedResetBoundary(t *testing.T) {
+	for _, seconds := range []int64{119, 120, 121} {
+		start := time.Now().Unix()
+		r := &roundRun{
+			init: true, s: &session{}, rateLimited: true, rateLimitLastHasStatus: true,
+			rateLimitInfo: map[string]any{"status": "rejected", "resetsAt": json.Number(strconv.FormatInt(start+seconds, 10))},
+			result:        map[string]any{"is_error": true, "subtype": "success", "terminal_reason": "api_error"},
+		}
+		_, err := r.finish(0, false, "")
+		if seconds == 121 && time.Now().Unix() != start {
+			t.Skip("clock crossed a second while testing the 121-second boundary")
+		}
+		want := "executor/provider_unavailable"
+		if seconds > 120 {
+			want = "executor/usage_limit"
+		}
+		wantError(t, err, want)
 	}
 }

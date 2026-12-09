@@ -31,9 +31,13 @@ usage-limit or quota wording is present; existing text diagnostics take preceden
 A rate limit whose last
 rate-limit event has a status other than `rejected`, and whose result text and errors
 hold no usage-limit or quota wording, is likewise `executor/provider_unavailable`
-(detail `rate limit (status <status>)`) and is rerun; a `rejected` status, no
-rate-limit event with a status, or usage-limit or `quota exceeded` wording stays
-`executor/usage_limit` and is not rerun.
+(detail `rate limit (status <status>)`) and is rerun. A `rejected` last status is
+also rerun when that event has a `resetsAt` in epoch seconds no more than 120
+seconds after the wall clock at result handling (including a reset already in the
+past), and the result text and errors contain none of `usage limit`, `usage_limit`
+or `quota exceeded`. Its detail is `rate limit (status rejected)`. A `rejected`
+status with no reset or a reset further away, no rate-limit event with a status,
+or that usage-limit wording stays `executor/usage_limit` and is not rerun.
 
 ## Round usage
 
