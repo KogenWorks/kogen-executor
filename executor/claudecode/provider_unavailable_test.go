@@ -25,6 +25,27 @@ func TestProviderUnavailableResults(t *testing.T) {
 		{"500", "", map[string]any{"result": "API Error: 500 Internal Server Error"}, "executor/provider_unavailable", ""},
 		{"599", "", map[string]any{"result": "API Error: 599 Service Unavailable"}, "executor/provider_unavailable", ""},
 		{"errors", "", map[string]any{"errors": []string{"overloaded_error: temporarily unavailable"}}, "executor/provider_unavailable", ""},
+		{"connect result", "", map[string]any{"result": "API Error: Unable to connect to API (ECONNRESET)"}, "executor/provider_unavailable", "API Error: Unable to connect to API (ECONNRESET)"},
+		{"connect errors", "", map[string]any{"errors": []string{"API Error: Unable to connect to API (ECONNRESET)"}}, "executor/provider_unavailable", "API Error: Unable to connect to API (ECONNRESET)"},
+		{"refused result", "", map[string]any{"result": "connection refused"}, "executor/provider_unavailable", "connection refused"},
+		{"refused errors", "", map[string]any{"errors": []string{"connection refused"}}, "executor/provider_unavailable", "connection refused"},
+		{"timeout result", "", map[string]any{"result": "Request timed out"}, "executor/provider_unavailable", "Request timed out"},
+		{"timeout errors", "", map[string]any{"errors": []string{"Request timed out"}}, "executor/provider_unavailable", "Request timed out"},
+		{"socket result", "", map[string]any{"result": "socket hang up"}, "executor/provider_unavailable", "socket hang up"},
+		{"socket errors", "", map[string]any{"errors": []string{"socket hang up"}}, "executor/provider_unavailable", "socket hang up"},
+		{"reset result", "", map[string]any{"result": "connection was reset"}, "executor/provider_unavailable", "connection was reset"},
+		{"reset errors", "", map[string]any{"errors": []string{"connection was reset"}}, "executor/provider_unavailable", "connection was reset"},
+		{"reset wording result", "", map[string]any{"result": "connection reset"}, "executor/provider_unavailable", "connection reset"},
+		{"reset wording errors", "", map[string]any{"errors": []string{"connection reset"}}, "executor/provider_unavailable", "connection reset"},
+		{"refused code result", "", map[string]any{"result": "ECONNREFUSED"}, "executor/provider_unavailable", "ECONNREFUSED"},
+		{"refused code errors", "", map[string]any{"errors": []string{"ECONNREFUSED"}}, "executor/provider_unavailable", "ECONNREFUSED"},
+		{"hyphen timeout result", "", map[string]any{"result": "timed-out request"}, "executor/provider_unavailable", "timed-out request"},
+		{"hyphen timeout errors", "", map[string]any{"errors": []string{"timed-out request"}}, "executor/provider_unavailable", "timed-out request"},
+		{"space timeout result", "", map[string]any{"result": "timed out request"}, "executor/provider_unavailable", "timed out request"},
+		{"space timeout errors", "", map[string]any{"errors": []string{"timed out request"}}, "executor/provider_unavailable", "timed out request"},
+		{"case insensitive result", "", map[string]any{"result": "SOCKET HANG UP"}, "executor/provider_unavailable", "SOCKET HANG UP"},
+		{"case insensitive errors", "", map[string]any{"errors": []string{"SOCKET HANG UP"}}, "executor/provider_unavailable", "SOCKET HANG UP"},
+		{"connection usage precedence", "", map[string]any{"result": "quota exceeded; connection reset"}, "executor/usage_limit", ""},
 		{"499", "", map[string]any{"result": "API Error: 499"}, "executor/failed", ""},
 		{"600", "", map[string]any{"result": "API Error: 600"}, "executor/failed", ""},
 		{"embedded number", "", map[string]any{"result": "API Error: 5030"}, "executor/failed", ""},
@@ -120,5 +141,23 @@ func TestProviderUnavailableStatusEventDetail(t *testing.T) {
 	events := h.eventsNamed("executor_round_failed")
 	if !strings.Contains(e.Detail, "API status 503") || len(events) != 1 || events[0]["detail"] != e.Detail {
 		t.Fatalf("detail %q, events: %#v", e.Detail, events)
+	}
+}
+
+func TestProviderConnectionMentionInSuccess(t *testing.T) {
+	for _, text := range []string{"Discussing ECONNRESET", "The connection was reset"} {
+		t.Run(text, func(t *testing.T) {
+			h := newHarness(t, fakeConfig{Script: oneRound(finishRound), Result: map[string]any{"result": text}})
+			res, err := h.startOK().Round(context.Background(), executor.Input{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Ending != executor.EndFinish {
+				t.Fatalf("ending: %v", res.Ending)
+			}
+			if retries := h.eventsNamed("executor_round_retry"); len(retries) != 0 {
+				t.Fatalf("unexpected retries: %#v", retries)
+			}
+		})
 	}
 }

@@ -18,7 +18,7 @@ Kogen's flags and runtime configuration directory determine model and route even
 
 ## Provider failures
 
-An error result reporting a provider overload, temporary unavailability or a 5xx API status is
+An error result reporting a provider overload, temporary unavailability, a 5xx API status or a lost API connection is
 `executor/provider_unavailable`, distinct from startup `executor/unavailable`. Its
 bounded, redacted detail identifies the provider diagnostic and is also reported in
 `executor_round_failed`. A provider overload is rerun at most twice after the bounded
