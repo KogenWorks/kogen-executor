@@ -1230,8 +1230,8 @@ func usageLimitText(v any) bool {
 	return false
 }
 
-// Match explicit overload or connection wording, or a status in an API error diagnostic, not incidental numbers.
-var providerTrouble = regexp.MustCompile(`(?i)overloaded_error|\boverloaded\b|api error:\s*(?:http\s*)?5[0-9][0-9]\b|unable to connect to api|\beconn(?:reset|refused)\b|connection (?:was )?(?:reset|refused)|request timed out|timed[- ]out request|socket hang up`)
+// Match explicit overload, connection or DNS and socket error code wording ("fetch failed" only as the whole text or after an API Error prefix), or a status in an API error diagnostic, not incidental numbers.
+var providerTrouble = regexp.MustCompile(`(?i)overloaded_error|\boverloaded\b|api error:\s*(?:http\s*)?5[0-9][0-9]\b|unable to connect to api|\beconn(?:reset|refused)\b|connection (?:was )?(?:reset|refused)|request timed out|timed[- ]out request|socket hang up|\b(?:eai_again|enotfound|etimedout|epipe)\b|(?:^\s*|api error:\s*)fetch failed(?:\s*$|\s*[(:.,;])`)
 
 func providerDiagnostic(v any) string {
 	switch x := v.(type) {
