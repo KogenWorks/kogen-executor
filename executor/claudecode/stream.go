@@ -766,7 +766,7 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro
 			}
 			if diagnostic == "" {
 				if status, ok := res["api_error_status"].(json.Number); ok {
-					if code, err := status.Int64(); err == nil && code >= 500 && code <= 599 {
+					if code, err := status.Int64(); err == nil && (code == 408 || code == 429 || (code >= 500 && code <= 599)) {
 						diagnostic = "API status " + strconv.FormatInt(code, 10)
 					}
 				}

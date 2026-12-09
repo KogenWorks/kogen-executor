@@ -25,7 +25,10 @@ bounded, redacted detail identifies the provider diagnostic and is also reported
 `executor_round_failed`. A provider overload is rerun at most twice after the bounded
 backoff, like a Cloudflare challenge, and is reported as `executor/provider_unavailable`
 only when it persists. The session remains failed, cannot continue, and offers no
-exact resume; the adapter does not switch routes. A rate limit whose last
+exact resume; the adapter does not switch routes. A numeric API status of 408 or
+429, like 500 to 599, is also `executor/provider_unavailable` and rerun when no
+usage-limit or quota wording is present; existing text diagnostics take precedence.
+A rate limit whose last
 rate-limit event has a status other than `rejected`, and whose result text and errors
 hold no usage-limit or quota wording, is likewise `executor/provider_unavailable`
 (detail `rate limit (status <status>)`) and is rerun; a `rejected` status, no
