@@ -2,6 +2,7 @@ package claudecode
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -15,20 +16,35 @@ func TestProviderUnavailableResults(t *testing.T) {
 		name, assistant string
 		result          map[string]any
 		want            string
+		diagnostic      string
 	}{
-		{"assistant", "overloaded", nil, "executor/provider_unavailable"},
-		{"authenticate while overloaded", "overloaded", map[string]any{"result": "Unable to authenticate while provider is overloaded"}, "executor/provider_unavailable"},
-		{"529", "", map[string]any{"result": "API Error: 529 overloaded_error"}, "executor/provider_unavailable"},
-		{"503", "", map[string]any{"result": "API Error: 503 Service Unavailable"}, "executor/provider_unavailable"},
-		{"500", "", map[string]any{"result": "API Error: 500 Internal Server Error"}, "executor/provider_unavailable"},
-		{"599", "", map[string]any{"result": "API Error: 599 Service Unavailable"}, "executor/provider_unavailable"},
-		{"errors", "", map[string]any{"errors": []string{"overloaded_error: temporarily unavailable"}}, "executor/provider_unavailable"},
-		{"499", "", map[string]any{"result": "API Error: 499"}, "executor/failed"},
-		{"600", "", map[string]any{"result": "API Error: 600"}, "executor/failed"},
-		{"embedded number", "", map[string]any{"result": "API Error: 5030"}, "executor/failed"},
-		{"unrelated number", "", map[string]any{"result": "request 503 failed"}, "executor/failed"},
-		{"usage precedence", "overloaded", map[string]any{"result": "quota exceeded"}, "executor/usage_limit"},
-		{"context precedence", "overloaded", map[string]any{"result": "Prompt is too long"}, "candidate/context_budget_exceeded"},
+		{"assistant", "overloaded", nil, "executor/provider_unavailable", ""},
+		{"authenticate while overloaded", "overloaded", map[string]any{"result": "Unable to authenticate while provider is overloaded"}, "executor/provider_unavailable", ""},
+		{"529", "", map[string]any{"result": "API Error: 529 overloaded_error"}, "executor/provider_unavailable", ""},
+		{"503", "", map[string]any{"result": "API Error: 503 Service Unavailable"}, "executor/provider_unavailable", ""},
+		{"500", "", map[string]any{"result": "API Error: 500 Internal Server Error"}, "executor/provider_unavailable", ""},
+		{"599", "", map[string]any{"result": "API Error: 599 Service Unavailable"}, "executor/provider_unavailable", ""},
+		{"errors", "", map[string]any{"errors": []string{"overloaded_error: temporarily unavailable"}}, "executor/provider_unavailable", ""},
+		{"499", "", map[string]any{"result": "API Error: 499"}, "executor/failed", ""},
+		{"600", "", map[string]any{"result": "API Error: 600"}, "executor/failed", ""},
+		{"embedded number", "", map[string]any{"result": "API Error: 5030"}, "executor/failed", ""},
+		{"unrelated number", "", map[string]any{"result": "request 503 failed"}, "executor/failed", ""},
+		{"usage precedence", "overloaded", map[string]any{"result": "quota exceeded"}, "executor/usage_limit", ""},
+		{"context precedence", "overloaded", map[string]any{"result": "Prompt is too long"}, "candidate/context_budget_exceeded", ""},
+		{"status 503", "", map[string]any{"api_error_status": 503, "result": "Request failed"}, "executor/provider_unavailable", "API status 503"},
+		{"status 500", "", map[string]any{"api_error_status": 500, "result": "Request failed"}, "executor/provider_unavailable", "API status 500"},
+		{"status 599", "", map[string]any{"api_error_status": 599, "result": "Request failed"}, "executor/provider_unavailable", "API status 599"},
+		{"status 499", "", map[string]any{"api_error_status": 499, "result": "Request failed"}, "executor/failed", ""},
+		{"status 600", "", map[string]any{"api_error_status": 600, "result": "Request failed"}, "executor/failed", ""},
+		{"status usage precedence", "", map[string]any{"api_error_status": 500, "result": "quota exceeded"}, "executor/usage_limit", ""},
+		{"status context precedence", "", map[string]any{"api_error_status": 503, "result": "Prompt is too long"}, "candidate/context_budget_exceeded", ""},
+		{"status auth precedence", "", map[string]any{"api_error_status": 503, "result": "Failed to authenticate"}, "executor/auth_refused", ""},
+		{"status cloudflare precedence", "", map[string]any{"api_error_status": 503, "result": "Attention Required! | Cloudflare"}, "executor/provider_blocked", ""},
+		{"status text precedence", "", map[string]any{"api_error_status": 503, "result": "API Error: 529 overloaded_error"}, "executor/provider_unavailable", "API Error: 529 overloaded_error"},
+		{"fractional status", "", map[string]any{"api_error_status": json.Number("503.5"), "result": "Request failed"}, "executor/failed", ""},
+		{"string status", "", map[string]any{"api_error_status": "503", "result": "Request failed"}, "executor/failed", ""},
+		{"absent status", "", map[string]any{"result": "Request failed"}, "executor/failed", ""},
+		{"status assistant precedence", "overloaded", map[string]any{"api_error_status": 503, "result": "Request failed"}, "executor/provider_unavailable", "overloaded"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result := map[string]any{"is_error": true, "terminal_reason": "api_error"}
@@ -38,7 +54,10 @@ func TestProviderUnavailableResults(t *testing.T) {
 			h := newHarness(t, fakeConfig{Script: oneRound(finishRound), AssistantError: tc.assistant, Result: result})
 			s := h.startOK()
 			_, err := s.Round(context.Background(), executor.Input{})
-			wantError(t, err, tc.want)
+			e := wantError(t, err, tc.want)
+			if tc.diagnostic != "" && e.Detail != "Claude Code provider unavailable: "+tc.diagnostic {
+				t.Fatalf("detail: %q, want diagnostic %q", e.Detail, tc.diagnostic)
+			}
 		})
 	}
 }
@@ -74,5 +93,32 @@ func TestProviderUnavailableLongStatusDiagnostic(t *testing.T) {
 	e := wantError(t, err, "executor/provider_unavailable")
 	if !strings.Contains(e.Detail, "API Error:") || !strings.Contains(e.Detail, "529") || len(e.Detail) > 1024 {
 		t.Fatalf("bad detail: %q", e.Detail)
+	}
+}
+
+// Exercise the decoded wire value directly: the fake binary's config round-trip
+// normalizes 503.0 to 503 before emitting its result.
+func TestProviderUnavailableNonIntegerStatus(t *testing.T) {
+	for _, status := range []string{"503.0", "503.5", "5.03e2"} {
+		t.Run(status, func(t *testing.T) {
+			res, err := decodeObject([]byte(`{"is_error":true,"terminal_reason":"api_error","result":"Request failed","api_error_status":` + status + `}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := &roundRun{init: true, s: &session{}, result: res}
+			_, err = r.finish(0, false, "")
+			wantError(t, err, "executor/failed")
+		})
+	}
+}
+
+func TestProviderUnavailableStatusEventDetail(t *testing.T) {
+	fastBackoff(t)
+	h := newHarness(t, fakeConfig{Script: oneRound(finishRound), Result: map[string]any{"is_error": true, "terminal_reason": "api_error", "api_error_status": 503, "result": "Request failed"}})
+	_, err := h.startOK().Round(context.Background(), executor.Input{})
+	e := wantError(t, err, "executor/provider_unavailable")
+	events := h.eventsNamed("executor_round_failed")
+	if !strings.Contains(e.Detail, "API status 503") || len(events) != 1 || events[0]["detail"] != e.Detail {
+		t.Fatalf("detail %q, events: %#v", e.Detail, events)
 	}
 }
