@@ -1,0 +1,71 @@
+package contract_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-executor/testkit/clauderuntime"
+	"github.com/KogenAI/kogen-loop/sys"
+)
+
+// TestNoHardLimitCapture plays one Build session on the shared fake runtime. NOLIMIT_FEEDBACKS is
+// a JSON array with one feedback per round (the first is empty). Every round the fake runs
+// answers with a distinct success result; the capture is printed as one NOLIMIT_CAPTURE line.
+func TestNoHardLimitCapture(t *testing.T) {
+	var feedbacks []string
+	if err := json.Unmarshal([]byte(os.Getenv("NOLIMIT_FEEDBACKS")), &feedbacks); err != nil {
+		t.Fatal(err)
+	}
+	rounds := make([][]string, len(feedbacks))
+	for i := range rounds {
+		rounds[i] = []string{clauderuntime.ResultLine(map[string]any{"result": fmt.Sprintf("attempt %d", i+1)})}
+	}
+	r, err := startFake(t, executor.RoleBuild, rounds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]any{"error_class": "", "error_reason": "", "error_reason_named": false, "error_names_failure": false}
+	completed := 0
+	var claims []string
+	for i, fb := range feedbacks {
+		res, err := r.session.Round(t.Context(), executor.Input{Feedback: fb})
+		if err != nil {
+			e, ok := sys.AsError(err)
+			if !ok {
+				t.Fatal(err)
+			}
+			out["error_class"], out["error_reason"] = e.Class, e.Reason
+			out["error_reason_named"] = e.Reason != ""
+			out["error_names_failure"] = fb != "" && strings.Contains(e.Detail, fb)
+			break
+		}
+		completed = i + 1
+		claims = append(claims, res.Claim)
+	}
+	started := len(r.events.named("executor_round_started"))
+	d := r.ex.Describe()
+	role := func(name string) int { rc, _ := d.For(name); return rc.MaxRounds }
+	withTurnFlag := 0
+	for n := 1; n <= started; n++ {
+		if slices.Contains(r.fake.Args(t, n), "--max-turns") {
+			withTurnFlag++
+		}
+	}
+	prompt := r.fake.prompt(t, 1)
+	out["rounds_started"], out["rounds_completed"], out["claims"] = started, completed, claims
+	out["max_rounds"] = map[string]int{"aggregate": d.Capabilities.MaxRounds, "build": role("build"), "shape": role("shape"), "review": role("review")}
+	out["rounds_with_max_turns_flag"] = withTurnFlag
+	out["first_prompt_names_round_target"] = regexp.MustCompile(`\b6\b`).MatchString(prompt) && strings.Contains(strings.ToLower(prompt), "target")
+	out["first_prompt_names_turn_target"] = regexp.MustCompile(`\b150\b`).MatchString(prompt) && strings.Contains(strings.ToLower(prompt), "target")
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("NOLIMIT_CAPTURE=" + string(b))
+}

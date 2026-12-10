@@ -45,7 +45,8 @@ type session struct {
 
 	mu        sync.Mutex // one round at a time
 	round     int
-	promptLen int // bytes of the round's prompt, for a refusal's report
+	feedback  string // feedback received by the previous round
+	promptLen int    // bytes of the round's prompt, for a refusal's report
 	failed    bool
 	prevCost  float64
 	costGap   bool
@@ -85,10 +86,15 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	n := s.round
 	prompt := s.prompt(n, in)
 	s.promptLen = len(prompt)
+	if n > 1 && in.Feedback == s.feedback {
+		s.failed = true
+		return executor.RoundResult{}, executor.Fail(executor.ReasonRepeatedFailure, "round "+strconv.Itoa(n)+" received unchanged failure feedback from round "+strconv.Itoa(n-1)+": "+bound(in.Feedback, 400))
+	}
 	if n > 1 && in.Feedback == "" {
 		s.failed = true
 		return executor.RoundResult{}, executor.Fail(executor.ReasonFailed, "round "+strconv.Itoa(n)+" needs Kogen's feedback")
 	}
+	s.feedback = in.Feedback
 	if len(prompt) > maxPromptBytes {
 		s.failed = true
 		return executor.RoundResult{}, sys.Fail("candidate", "context_budget_exceeded", "the "+s.role+" task text is "+strconv.Itoa(len(prompt))+" bytes, over the "+strconv.Itoa(maxPromptBytes)+"-byte limit for a Claude Code prompt; it was not clipped or sent", 1)

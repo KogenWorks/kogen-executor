@@ -67,7 +67,7 @@ func TestDescribe(t *testing.T) {
 	eq(t, "Describe Version "+src, d.Version, "claude-code "+claudecode.Version+" (Claude Code)")
 	deepEq(t, "Describe aggregate Capabilities "+src, d.Capabilities, executor.Capabilities{
 		Roles: []string{"build"}, Resume: "none", Continuation: true, Usage: "harness",
-		Prevention: []string{"pretool_hook_write_edit"}, Blocker: true, MaxRounds: 6,
+		Prevention: []string{"pretool_hook_write_edit"}, Blocker: true, MaxRounds: 0,
 	})
 	for _, role := range []string{"shape", "build", "review"} {
 		rc, ok := d.For(role)
@@ -75,6 +75,7 @@ func TestDescribe(t *testing.T) {
 			t.Errorf("Describe().For(%s) is not served %s", role, src)
 			continue
 		}
+		eq(t, "Describe "+role+" MaxRounds "+src, rc.MaxRounds, 0)
 		eq(t, "Describe "+role+" Blocker "+src, rc.Blocker, role == "build")
 		eq(t, "Describe "+role+" Structured "+src, rc.Structured, role != "build")
 	}

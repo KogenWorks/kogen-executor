@@ -244,6 +244,7 @@ const (
 	ReasonProviderBlocked = "provider_blocked"
 	ReasonAuthRefused     = "auth_refused"
 	ReasonFailed          = "failed"
+	ReasonRepeatedFailure = "repeated_failure"
 	ReasonUsageLimit      = "usage_limit"
 	ReasonProtocol        = "protocol"
 	ReasonDeadline        = "deadline"

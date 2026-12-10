@@ -1,7 +1,6 @@
 package claudecode
 
 import (
-	"strconv"
 	"strings"
 )
 
@@ -18,7 +17,10 @@ const Constraints = "You are implementing one requested feature in this Git chec
 	"A valid report stops as BUILDER-REPORTED build_blocked with candidate/index/approval preserved; it is not independently proven and grants no protected edits, automatic refinement or approval. " +
 	"Plain blocked text does not stop the Build.\n" +
 	"Scheduled wakeups are unavailable; await commands and their completion within the current round.\n" +
+	targets +
 	"When you believe the work is complete, stop and summarize what you changed."
+
+const targets = "Aim to finish within 6 rounds and 150 turns per round. These are targets, not limits: passing them does not end the run.\n"
 
 // wakeupTool is the Claude Code tool no role may use: a scheduled wakeup would continue
 // the work after the round's result, which the strict stream protocol refuses. Commands are awaited
@@ -31,6 +33,7 @@ const ShapeConstraints = "You are shaping one requested feature in this Git chec
 	"Kogen validates, checks and publishes your proposal; you cannot approve it, build it or commit it.\n" +
 	"This checkout is read-only for you. Do not edit, create or delete any file, do not touch the Git index, and do not commit, push, switch branches, stash or rewrite Git state, including the files you propose: submit them instead.\n" +
 	"Scheduled wakeups are unavailable; await commands and their completion within the current round.\n" +
+	targets +
 	"Finish with the structured submission the schema requires, as your final result."
 
 const ReviewConstraints = "You are the independent reviewer of one candidate in this Git checkout, the current directory. " +
@@ -38,6 +41,7 @@ const ReviewConstraints = "You are the independent reviewer of one candidate in 
 	"You may repair concrete defects within the approved Intent. Do not commit, push, switch branches, stash or rewrite Git state.\n" +
 	"Do not edit the protected paths named in the task: edits to them are refused, and any change to them is detected and stops the Build.\n" +
 	"Scheduled wakeups are unavailable; await commands and their completion within the current round.\n" +
+	targets +
 	"Finish with the structured review verdict the schema requires, as your final result."
 
 // constraintsFor is the framing of a role.
@@ -178,7 +182,6 @@ func roundArgs(sessionID string, n int, model, effort, settingsPath string) []st
 		"--settings", settingsPath, "--setting-sources", "",
 		"--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
 		"--no-chrome",
-		"--max-turns", strconv.Itoa(maxTurns),
 	)
 	if n == 1 {
 		args = append(args, "--append-system-prompt", Constraints)

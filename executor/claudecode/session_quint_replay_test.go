@@ -123,7 +123,13 @@ func replayQuintSessionPath(t *testing.T, states []quintReplayState) {
 		switch state.Op {
 		case "init":
 		case "finish", "crash", "round":
-			_, err = s.Round(context.Background(), executor.Input{Feedback: state.Feedback})
+			feedback := state.Feedback
+			// The model's missing-feedback path must differ from the first round's feedback;
+			// identical feedback now reports repeated_failure instead.
+			if state.Op == "finish" && len(states) > 2 && states[2].Op == "round" {
+				feedback = "initial"
+			}
+			_, err = s.Round(context.Background(), executor.Input{Feedback: feedback})
 			if state.Op == "round" {
 				detail = wantError(t, err, "executor/failed").Detail
 			}

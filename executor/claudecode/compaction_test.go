@@ -52,8 +52,8 @@ func TestCompactionsResetAcrossAdapterRounds(t *testing.T) {
 	boundary := map[string]any{"type": "system", "subtype": "compact_boundary", "compact_metadata": map[string]any{"trigger": "auto", "pre_tokens": 12}, "message": "secret-sentinel"}
 	h := newHarness(t, fakeConfig{Script: conformance.Script{Rounds: []conformance.RoundScript{finishRound, finishRound}}, RoundEvents: [][]map[string]any{{boundary}, {}}})
 	s := h.startOK()
-	for i := 0; i < 2; i++ {
-		if _, err := s.Round(context.Background(), executor.Input{Feedback: "again"}); err != nil {
+	for _, feedback := range []string{"", "again"} {
+		if _, err := s.Round(context.Background(), executor.Input{Feedback: feedback}); err != nil {
 			t.Fatal(err)
 		}
 	}

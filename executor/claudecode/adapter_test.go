@@ -108,7 +108,7 @@ func TestDescribe(t *testing.T) {
 	}
 	want := executor.Capabilities{
 		Roles: []string{"build"}, Resume: executor.ResumeNone, Continuation: true, Usage: executor.UsageHarness,
-		Prevention: []string{executor.PreventPreToolWrite}, Blocker: true, Images: false, MaxRounds: 6,
+		Prevention: []string{executor.PreventPreToolWrite}, Blocker: true, Images: false, MaxRounds: 0,
 	}
 	if d.Name != executor.ClaudeCode || d.Contract != executor.Contract || !reflect.DeepEqual(d.Capabilities, want) {
 		t.Fatalf("descriptor %+v", d)
@@ -333,7 +333,7 @@ func TestArgvRounds(t *testing.T) {
 			"--allowedTools", "Bash",
 			"--settings", settings, "--setting-sources", "",
 			"--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
-			"--no-chrome", "--max-turns", "150",
+			"--no-chrome",
 		}
 	}
 	round1 := append(common("--session-id"), "--append-system-prompt", Constraints, "--disallowedTools", "ScheduleWakeup", "--json-schema", buildSchema)
@@ -347,7 +347,7 @@ func TestArgvRounds(t *testing.T) {
 	for r := 1; r <= 2; r++ {
 		for _, a := range h.f.argv(r) {
 			switch a {
-			case "--bare", "--dangerously-skip-permissions", "bypassPermissions", "--continue", "--max-budget-usd", "--system-prompt", "--agent", "--agents":
+			case "--max-turns", "--bare", "--dangerously-skip-permissions", "bypassPermissions", "--continue", "--max-budget-usd", "--system-prompt", "--agent", "--agents":
 				t.Fatalf("round %d argv has forbidden %s", r, a)
 			}
 		}
@@ -380,7 +380,10 @@ func TestArgvOptionalFlagsAndFixedPolicy(t *testing.T) {
 	if strings.Contains(args, "--effort") {
 		t.Fatal("--effort passed without an effort")
 	}
-	for _, want := range []string{"--max-turns\x00150", "--setting-sources\x00\x00--strict-mcp-config"} {
+	if strings.Contains(args, "--max-turns") {
+		t.Fatal("--max-turns passed as a limit")
+	}
+	for _, want := range []string{"--setting-sources\x00\x00--strict-mcp-config"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("argv lacks %q", want)
 		}
@@ -1067,7 +1070,7 @@ func TestSecondRoundNeedsFeedback(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, fakeConfig{Script: conformance.Script{Rounds: []conformance.RoundScript{finishRound, finishRound}}})
 	s := h.startOK()
-	if _, err := s.Round(context.Background(), executor.Input{}); err != nil {
+	if _, err := s.Round(context.Background(), executor.Input{Feedback: "initial"}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := s.Round(context.Background(), executor.Input{})
@@ -1233,7 +1236,7 @@ func TestTokenOnFD3EveryRound(t *testing.T) {
 	}
 	defer s.Close()
 	for n := 1; n <= 2; n++ {
-		if _, err := s.Round(context.Background(), executor.Input{Feedback: "again"}); err != nil {
+		if _, err := s.Round(context.Background(), executor.Input{Feedback: fmt.Sprintf("feedback %d", n)}); err != nil {
 			t.Fatal(err)
 		}
 		got, _ := os.ReadFile(filepath.Join(h.f.cfg.State, fmt.Sprintf("fd3-%d", n)))

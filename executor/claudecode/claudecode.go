@@ -40,7 +40,7 @@ const (
 	// when a failed or short write left stderr bytes unpersisted; stderr keeps draining after
 	// such a failure.
 	stderrPersistBytes int64 = 8 << 20
-	// maxTurns is Claude Code's per-round turn limit.
+	// maxTurns is the turn number shown as a target, never passed to Claude Code as a limit.
 	maxTurns = 150
 	// killGrace is the wait between SIGTERM and SIGKILL of the process group.
 	killGrace = 5 * time.Second
@@ -114,7 +114,7 @@ func (a *adapter) Describe() executor.Descriptor {
 			Prevention:   []string{executor.PreventPreToolWrite},
 			Blocker:      true,
 			Images:       false,
-			MaxRounds:    6,
+			MaxRounds:    0,
 		},
 	}
 }
@@ -131,17 +131,17 @@ func roleCapabilities() map[string]executor.RoleCapabilities {
 	}
 	shape := executor.RoleCapabilities{
 		Resume: executor.ResumeNone, Continuation: true, Usage: executor.UsageHarness,
-		Prevention: []string{executor.PreventPreToolWrite}, Structured: true, MaxRounds: 6,
+		Prevention: []string{executor.PreventPreToolWrite}, Structured: true, MaxRounds: 0,
 		Limitations: append(append([]string{}, common...), "no Shape workers", "research by Claude tools is harness-observed only, not a Kogen documentation record"),
 	}
 	review := executor.RoleCapabilities{
 		Resume: executor.ResumeNone, Continuation: true, Usage: executor.UsageHarness,
-		Prevention: []string{executor.PreventPreToolWrite}, Structured: true, MaxRounds: 6,
+		Prevention: []string{executor.PreventPreToolWrite}, Structured: true, MaxRounds: 0,
 		Limitations: append([]string{}, common...),
 	}
 	build := executor.RoleCapabilities{
 		Resume: executor.ResumeNone, Continuation: true, Usage: executor.UsageHarness,
-		Prevention: []string{executor.PreventPreToolWrite}, Blocker: true, MaxRounds: 6,
+		Prevention: []string{executor.PreventPreToolWrite}, Blocker: true, MaxRounds: 0,
 		Limitations: append([]string{}, common...),
 	}
 	return map[string]executor.RoleCapabilities{executor.RoleShape: shape, executor.RoleBuild: build, executor.RoleReview: review}
