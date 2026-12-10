@@ -52,6 +52,8 @@ For inquiries, contact contact@kogen.dev.
 
 ## Testing
 
+Run `make check` before a change is finished.
+
 Run:
 
 ```sh
