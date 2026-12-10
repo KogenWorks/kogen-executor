@@ -50,7 +50,7 @@ func TestPruneTranscriptsAgeBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rep := pruneTranscripts(cfg, now, retention, "none")
+	rep := pruneTranscripts(cfg, now, retention, nil)
 	if rep.removed != 1 || rep.removedBytes != 20 || rep.kept != 1 || rep.removeFailed != 0 || rep.boundReached {
 		t.Fatalf("report %+v", rep)
 	}
@@ -79,7 +79,7 @@ func TestPruneTranscriptsLeavesOthersAlone(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, "workdir"), filepath.Join(proj, "-linked")); err != nil {
 		t.Fatal(err)
 	}
-	rep := pruneTranscripts(cfg, time.Now(), 24*time.Hour, "none")
+	rep := pruneTranscripts(cfg, time.Now(), 24*time.Hour, nil)
 	if rep.removed != 1 || rep.removedBytes != 7 || rep.kept != 0 || rep.removeFailed != 0 || rep.boundReached {
 		t.Fatalf("report %+v", rep)
 	}
@@ -107,7 +107,7 @@ func TestPruneTranscriptsSymlinkedProjects(t *testing.T) {
 	if err := os.Symlink(real, filepath.Join(cfg, "projects")); err != nil {
 		t.Fatal(err)
 	}
-	if rep := pruneTranscripts(cfg, time.Now(), 24*time.Hour, "none"); rep != (transcriptReport{}) || !exists(target) {
+	if rep := pruneTranscripts(cfg, time.Now(), 24*time.Hour, nil); rep != (transcriptReport{}) || !exists(target) {
 		t.Fatalf("report %+v, target kept=%v", rep, exists(target))
 	}
 }
@@ -120,7 +120,7 @@ func TestPruneTranscriptsSymlinkedConfig(t *testing.T) {
 	if err := os.Symlink(real, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if rep := pruneTranscripts(cfg, time.Now(), 24*time.Hour, "none"); rep.removed != 1 || exists(target) {
+	if rep := pruneTranscripts(cfg, time.Now(), 24*time.Hour, nil); rep.removed != 1 || exists(target) {
 		t.Fatalf("report %+v, target kept=%v", rep, exists(target))
 	}
 }
@@ -149,7 +149,7 @@ func TestPruneTranscriptsBound(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			rep := pruneTranscripts(cfg, time.Now(), 24*time.Hour, "none")
+			rep := pruneTranscripts(cfg, time.Now(), 24*time.Hour, nil)
 			want := transcriptReport{removed: int64(tc.removed), removedBytes: int64(tc.removed) * 10, boundReached: tc.bound}
 			if rep != want {
 				t.Fatalf("report %+v, want %+v", rep, want)
@@ -175,7 +175,7 @@ func TestPruneTranscriptsRemoveFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(filepath.Dir(locked), 0o755) })
-	rep := pruneTranscripts(cfg, time.Now(), 24*time.Hour, "none")
+	rep := pruneTranscripts(cfg, time.Now(), 24*time.Hour, nil)
 	if rep.removed != 1 || rep.removedBytes != 9 || rep.removeFailed != 1 || !exists(locked) {
 		t.Fatalf("report %+v, locked kept=%v", rep, exists(locked))
 	}
@@ -262,6 +262,59 @@ func TestStartPrunesTranscripts(t *testing.T) {
 			t.Fatal("a transcript was removed")
 		}
 	})
+}
+
+func TestStartProtectsOpenTranscripts(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("closed=%v", closed), func(t *testing.T) {
+			h := newHarness(t, fakeConfig{})
+			first := h.startOK()
+			transcript := filepath.Join(ConfigDir(h.f.options().Home), "projects", "-w", first.Handle().SessionID+".jsonl")
+			if closed {
+				if err := first.Close(); err != nil {
+					t.Fatal(err)
+				}
+				// Close must be idempotent, including its release of transcript protection.
+				if err := first.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			putTranscript(t, transcript, 150, 90*time.Hour)
+			// startOK creates a distinct adapter, with the same configuration directory.
+			h.task.Dir = filepath.Join(t.TempDir(), "later")
+			h.startOK()
+			_, err := os.Stat(transcript)
+			if closed {
+				if !os.IsNotExist(err) {
+					t.Fatalf("closed session transcript: stat error %v, want not exist", err)
+				}
+			} else if err != nil {
+				t.Fatalf("open session transcript: %v", err)
+			}
+		})
+	}
+}
+
+func TestStartProtectsTranscriptsThroughConfigAlias(t *testing.T) {
+	h := newHarness(t, fakeConfig{})
+	first := h.startOK()
+	opts := h.f.options()
+	transcript := filepath.Join(ConfigDir(opts.Home), "projects", "-w", first.Handle().SessionID+".jsonl")
+	putTranscript(t, transcript, 150, 90*time.Hour)
+	alias := filepath.Join(t.TempDir(), "home-alias")
+	if err := os.Symlink(opts.Home, alias); err != nil {
+		t.Fatal(err)
+	}
+	opts.Home = alias
+	h.task.Dir = filepath.Join(t.TempDir(), "later")
+	second, err := h.start(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { second.Close() })
+	if _, err := os.Stat(transcript); err != nil {
+		t.Fatalf("open transcript through alias: %v", err)
+	}
 }
 
 type zeroReader struct{}

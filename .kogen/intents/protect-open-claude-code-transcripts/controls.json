@@ -1,0 +1,38 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/claudecode.go": {
+        "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -46,7 +46,7 @@\n \tkillGrace = 5 * time.Second\n \t// transcriptRetention is how long a Claude Code session transcript under the configuration\n \t// folder's projects directory is kept after its last modification. Every Start removes the\n-\t// older ones, except its own session's.\n+\t// older ones, except those belonging to open adapter sessions.\n \ttranscriptRetention = 24 * time.Hour\n )\n \n@@ -453,12 +453,13 @@\n \t\treturn nil, executor.Fail(executor.ReasonFailed, \"cannot write the hook settings: \"+err.Error())\n \t}\n \n+\treleaseTranscript := registerOpenTranscript(ConfigDir(a.opts.Home), sessionID)\n \ttranscripts := pruneTranscripts(ConfigDir(a.opts.Home), time.Now(), transcriptRetention, sessionID).event()\n \n \ts := &session{\n \t\ta: a, task: t, emit: emit, bin: bin, env: env, root: root, dir: dir,\n \t\tsessionID: sessionID, version: version, settingsPath: settingsPath, pol: pol,\n-\t\trole: t.Role, schema: schema,\n+\t\trole: t.Role, schema: schema, releaseTranscript: releaseTranscript,\n \t}\n \tstarted := map[string]any{\n \t\t\"event\":               \"executor_started\",\n"
+      },
+      "executor/claudecode/session.go": {
+        "patch": "--- a/executor/claudecode/session.go\n+++ b/executor/claudecode/session.go\n@@ -53,8 +53,9 @@\n \tmodelBase map[string]map[string]float64 // raw model id -> field -> value in the last successful round's modelUsage\n \tmodel     string\n \n-\tclosed atomic.Bool\n-\tlive   atomic.Int64 // process group of the running round, 0 if none\n+\treleaseTranscript func()\n+\tclosed            atomic.Bool\n+\tlive              atomic.Int64 // process group of the running round, 0 if none\n }\n \n // Handle identifies the session: Claude Code has no exact resume (Resume: none).\n@@ -64,7 +65,9 @@\n \n // Close stops a running round's process group, if any. Between rounds there is no process.\n func (s *session) Close() error {\n-\ts.closed.Store(true)\n+\tif !s.closed.Swap(true) && s.releaseTranscript != nil {\n+\t\ts.releaseTranscript()\n+\t}\n \tif g := int(s.live.Load()); g > 0 {\n \t\tsyscall.Kill(-g, syscall.SIGKILL)\n \t}\n"
+      },
+      "executor/claudecode/transcripts.go": {
+        "patch": "--- a/executor/claudecode/transcripts.go\n+++ b/executor/claudecode/transcripts.go\n@@ -36,11 +36,14 @@\n }\n \n // pruneTranscripts removes the session transcripts under <config>/projects that were last\n-// modified more than retention before now, except the one of sessionID. Only regular\n+// modified more than retention before now, except sessionID and open adapter sessions. Only regular\n // <uuid>.jsonl files directly inside real working-directory folders are candidates; symlinks are\n // never followed and every removal goes through an os.Root of the transcript area. At most\n // transcriptEntryBound directory entries are read.\n func pruneTranscripts(configDir string, now time.Time, retention time.Duration, sessionID string) transcriptReport {\n+\topenTranscriptMu.Lock()\n+\tdefer openTranscriptMu.Unlock()\n+\tprotected := openTranscripts[transcriptConfigKey(configDir)]\n \tvar rep transcriptReport\n \tarea := filepath.Join(configDir, \"projects\")\n \tif fi, err := os.Lstat(area); err != nil || !fi.IsDir() {\n@@ -66,7 +69,7 @@\n \t\t\tif !e.Type().IsDir() {\n \t\t\t\tcontinue\n \t\t\t}\n-\t\t\tread += pruneFolder(root, e.Name(), now, retention, own, transcriptEntryBound-read, &rep)\n+\t\t\tread += pruneFolder(root, e.Name(), now, retention, own, protected, transcriptEntryBound-read, &rep)\n \t\t}\n \t\tif err != nil {\n \t\t\tbreak\n@@ -78,7 +81,7 @@\n \n // pruneFolder examines one working-directory folder, reading at most budget entries, and returns\n // how many it read.\n-func pruneFolder(area *os.Root, name string, now time.Time, retention time.Duration, own string, budget int, rep *transcriptReport) int {\n+func pruneFolder(area *os.Root, name string, now time.Time, retention time.Duration, own string, protected map[string]int, budget int, rep *transcriptReport) int {\n \tif budget <= 0 {\n \t\treturn 0\n \t}\n@@ -99,7 +102,7 @@\n \t\tread += len(entries)\n \t\tfor _, e := range entries {\n \t\t\tn := e.Name()\n-\t\t\tif n == own || !transcriptName.MatchString(n) {\n+\t\t\tif n == own || protected[n] > 0 || !transcriptName.MatchString(n) {\n \t\t\t\tcontinue\n \t\t\t}\n \t\t\tfi, err := folder.Lstat(n)\n"
+      },
+      "executor/claudecode/open_transcripts.go": "package claudecode\n\nimport (\n\t\"path/filepath\"\n\t\"sync\"\n)\n\nvar openTranscriptMu sync.Mutex\nvar openTranscripts = make(map[string]map[string]int)\n\nfunc transcriptConfigKey(config string) string {\n\tif real, err := filepath.EvalSymlinks(config); err == nil {\n\t\tconfig = real\n\t}\n\tif abs, err := filepath.Abs(config); err == nil {\n\t\tconfig = abs\n\t}\n\treturn filepath.Clean(config)\n}\n\nfunc registerOpenTranscript(config, id string) func() {\n\tkey := transcriptConfigKey(config)\n\tname := id + \".jsonl\"\n\topenTranscriptMu.Lock()\n\tif openTranscripts[key] == nil {\n\t\topenTranscripts[key] = make(map[string]int)\n\t}\n\topenTranscripts[key][name]++\n\topenTranscriptMu.Unlock()\n\tvar once sync.Once\n\treturn func() {\n\t\tonce.Do(func() {\n\t\t\topenTranscriptMu.Lock()\n\t\t\tdefer openTranscriptMu.Unlock()\n\t\t\tnames := openTranscripts[key]\n\t\t\tif names[name] <= 1 {\n\t\t\t\tdelete(names, name)\n\t\t\t} else {\n\t\t\t\tnames[name]--\n\t\t\t}\n\t\t\tif len(names) == 0 {\n\t\t\t\tdelete(openTranscripts, key)\n\t\t\t}\n\t\t})\n\t}\n}\n"
+    }
+  },
+  "wrong": [
+    {
+      "name": "Protect only the newly started transcript",
+      "scenario": "Open session transcript kept",
+      "step": "Then protect-open-claude-code-transcripts: the first session aged transcript is present",
+      "files": {
+        "executor/claudecode/claudecode.go": {
+          "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -453,7 +453,7 @@\n \t\treturn nil, executor.Fail(executor.ReasonFailed, \"cannot write the hook settings: \"+err.Error())\n \t}\n \n-\treleaseTranscript := registerOpenTranscript(ConfigDir(a.opts.Home), sessionID)\n+\treleaseTranscript := func() {}\n \ttranscripts := pruneTranscripts(ConfigDir(a.opts.Home), time.Now(), transcriptRetention, sessionID).event()\n \n \ts := &session{\n"
+        }
+      }
+    },
+    {
+      "name": "Keep closed sessions protected forever",
+      "scenario": "Closed session transcript pruned",
+      "step": "Then protect-open-claude-code-transcripts: the first session aged transcript is absent",
+      "files": {
+        "executor/claudecode/session.go": {
+          "patch": "--- a/executor/claudecode/session.go\n+++ b/executor/claudecode/session.go\n@@ -66,7 +66,7 @@\n // Close stops a running round's process group, if any. Between rounds there is no process.\n func (s *session) Close() error {\n \tif !s.closed.Swap(true) && s.releaseTranscript != nil {\n-\t\ts.releaseTranscript()\n+\t\t// The faulty implementation never releases the transcript.\n \t}\n \tif g := int(s.live.Load()); g > 0 {\n \t\tsyscall.Kill(-g, syscall.SIGKILL)\n"
+        }
+      }
+    }
+  ]
+}

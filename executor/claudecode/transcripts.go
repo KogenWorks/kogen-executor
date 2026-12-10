@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sync"
 	"time"
 )
 
@@ -14,6 +15,39 @@ const transcriptEntryBound = 10000
 const transcriptBatch = 256
 
 var transcriptName = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$`)
+
+// Transcript ownership spans idle intervals as well as running rounds. Serialize registration,
+// pruning and release so a concurrent Start cannot prune a newly registered session.
+var openTranscripts = struct {
+	sync.Mutex
+	dirs map[string]map[*session]struct{}
+}{dirs: make(map[string]map[*session]struct{})}
+
+func protectTranscripts(configDir string, s *session) transcriptReport {
+	// ensureRuntime has already prepared the directory. Resolve aliases before sharing ownership.
+	abs, _ := filepath.Abs(configDir)
+	s.configDir = resolveReal(abs)
+	openTranscripts.Lock()
+	defer openTranscripts.Unlock()
+	if openTranscripts.dirs[s.configDir] == nil {
+		openTranscripts.dirs[s.configDir] = make(map[*session]struct{})
+	}
+	openTranscripts.dirs[s.configDir][s] = struct{}{}
+	names := make(map[string]bool)
+	for session := range openTranscripts.dirs[s.configDir] {
+		names[session.sessionID+".jsonl"] = true
+	}
+	return pruneTranscripts(configDir, time.Now(), transcriptRetention, names)
+}
+
+func releaseTranscript(s *session) {
+	openTranscripts.Lock()
+	defer openTranscripts.Unlock()
+	delete(openTranscripts.dirs[s.configDir], s)
+	if len(openTranscripts.dirs[s.configDir]) == 0 {
+		delete(openTranscripts.dirs, s.configDir)
+	}
+}
 
 // transcriptReport is what one pruning pass did.
 type transcriptReport struct {
@@ -36,11 +70,11 @@ func (r transcriptReport) event() map[string]any {
 }
 
 // pruneTranscripts removes the session transcripts under <config>/projects that were last
-// modified more than retention before now, except the one of sessionID. Only regular
+// modified more than retention before now, except the protected names. Only regular
 // <uuid>.jsonl files directly inside real working-directory folders are candidates; symlinks are
 // never followed and every removal goes through an os.Root of the transcript area. At most
 // transcriptEntryBound directory entries are read.
-func pruneTranscripts(configDir string, now time.Time, retention time.Duration, sessionID string) transcriptReport {
+func pruneTranscripts(configDir string, now time.Time, retention time.Duration, protected map[string]bool) transcriptReport {
 	var rep transcriptReport
 	area := filepath.Join(configDir, "projects")
 	if fi, err := os.Lstat(area); err != nil || !fi.IsDir() {
@@ -58,7 +92,6 @@ func pruneTranscripts(configDir string, now time.Time, retention time.Duration, 
 	defer dir.Close()
 
 	read := 0
-	own := sessionID + ".jsonl"
 	for read < transcriptEntryBound {
 		entries, err := dir.ReadDir(min(transcriptBatch, transcriptEntryBound-read))
 		read += len(entries)
@@ -66,7 +99,7 @@ func pruneTranscripts(configDir string, now time.Time, retention time.Duration, 
 			if !e.Type().IsDir() {
 				continue
 			}
-			read += pruneFolder(root, e.Name(), now, retention, own, transcriptEntryBound-read, &rep)
+			read += pruneFolder(root, e.Name(), now, retention, protected, transcriptEntryBound-read, &rep)
 		}
 		if err != nil {
 			break
@@ -78,7 +111,7 @@ func pruneTranscripts(configDir string, now time.Time, retention time.Duration, 
 
 // pruneFolder examines one working-directory folder, reading at most budget entries, and returns
 // how many it read.
-func pruneFolder(area *os.Root, name string, now time.Time, retention time.Duration, own string, budget int, rep *transcriptReport) int {
+func pruneFolder(area *os.Root, name string, now time.Time, retention time.Duration, protected map[string]bool, budget int, rep *transcriptReport) int {
 	if budget <= 0 {
 		return 0
 	}
@@ -99,7 +132,7 @@ func pruneFolder(area *os.Root, name string, now time.Time, retention time.Durat
 		read += len(entries)
 		for _, e := range entries {
 			n := e.Name()
-			if n == own || !transcriptName.MatchString(n) {
+			if protected[n] || !transcriptName.MatchString(n) {
 				continue
 			}
 			fi, err := folder.Lstat(n)

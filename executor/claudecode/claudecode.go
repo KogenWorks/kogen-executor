@@ -46,7 +46,7 @@ const (
 	killGrace = 5 * time.Second
 	// transcriptRetention is how long a Claude Code session transcript under the configuration
 	// folder's projects directory is kept after its last modification. Every Start removes the
-	// older ones, except its own session's.
+	// older ones, except those of open sessions sharing the directory.
 	transcriptRetention = 24 * time.Hour
 )
 
@@ -453,13 +453,12 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink
 		return nil, executor.Fail(executor.ReasonFailed, "cannot write the hook settings: "+err.Error())
 	}
 
-	transcripts := pruneTranscripts(ConfigDir(a.opts.Home), time.Now(), transcriptRetention, sessionID).event()
-
 	s := &session{
 		a: a, task: t, emit: emit, bin: bin, env: env, root: root, dir: dir,
 		sessionID: sessionID, version: version, settingsPath: settingsPath, pol: pol,
 		role: t.Role, schema: schema,
 	}
+	transcripts := protectTranscripts(ConfigDir(a.opts.Home), s).event()
 	started := map[string]any{
 		"event":               "executor_started",
 		"executor":            executor.ClaudeCode,

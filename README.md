@@ -33,7 +33,10 @@ and its contents appropriately.
 
 Every `Start` removes session transcripts under `config/projects` that were last
 modified more than 24 hours ago and reports the result in the
-`executor_started` event. Symlinks and other configuration files are never touched.
+`executor_started` event. Transcripts of open adapter sessions sharing the resolved
+configuration directory are exempt, including between rounds and across adapter
+instances. `Close` releases that protection; a later `Start` applies ordinary age
+pruning. Symlinks and other configuration files are never touched.
 
 See the [environment configuration policy](docs/configuration.md) and the
 [executor environment contract](docs/executor-contract.md) for inherited variables.

@@ -37,6 +37,7 @@ type session struct {
 	env          []string
 	root, dir    string
 	sessionID    string
+	configDir    string // resolved directory owning this session's transcript protection
 	version      string
 	settingsPath string
 	pol          policy
@@ -68,6 +69,7 @@ func (s *session) Close() error {
 	if g := int(s.live.Load()); g > 0 {
 		syscall.Kill(-g, syscall.SIGKILL)
 	}
+	releaseTranscript(s)
 	return nil
 }
 
