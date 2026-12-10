@@ -208,8 +208,10 @@ func TestStartPrunesTranscripts(t *testing.T) {
 		putTranscript(t, older, 4000, 90*time.Hour)
 		return h, recent, old, older
 	}
-	start := func(t *testing.T, h *harness) {
-		s, err := h.start(h.f.options())
+	start := func(t *testing.T, h *harness, retention *time.Duration) {
+		opts := h.f.options()
+		opts.TranscriptRetention = retention
+		s, err := h.start(opts)
 		if err != nil {
 			t.Fatalf("Start: %v", err)
 		}
@@ -218,7 +220,7 @@ func TestStartPrunesTranscripts(t *testing.T) {
 
 	t.Run("default is 24 hours", func(t *testing.T) {
 		h, recent, old, older := setup(t)
-		start(t, h)
+		start(t, h, nil)
 		got, ok := startEventTranscripts(t, h)
 		want := map[string]any{"removed": int64(2), "removed_bytes": int64(4300), "kept": int64(1), "remove_failed": int64(0), "bound_reached": false}
 		if !ok || !reflect.DeepEqual(got, want) {
@@ -228,9 +230,34 @@ func TestStartPrunesTranscripts(t *testing.T) {
 			t.Fatalf("recent=%v old=%v older=%v", exists(recent), exists(old), exists(older))
 		}
 	})
+	t.Run("supplied retention", func(t *testing.T) {
+		h, recent, old, older := setup(t)
+		retention := 72 * time.Hour
+		start(t, h, &retention)
+		got, ok := startEventTranscripts(t, h)
+		want := map[string]any{"removed": int64(1), "removed_bytes": int64(4000), "kept": int64(2), "remove_failed": int64(0), "bound_reached": false}
+		if !ok || !reflect.DeepEqual(got, want) {
+			t.Fatalf("transcripts %v, want %v", got, want)
+		}
+		if !exists(recent) || !exists(old) || exists(older) {
+			t.Fatalf("recent=%v old=%v older=%v", exists(recent), exists(old), exists(older))
+		}
+	})
+	for _, retention := range []time.Duration{0, -time.Nanosecond} {
+		t.Run(fmt.Sprintf("disabled %v", retention), func(t *testing.T) {
+			h, recent, old, older := setup(t)
+			start(t, h, &retention)
+			if got, ok := startEventTranscripts(t, h); ok {
+				t.Fatalf("disabled pruning reported %v", got)
+			}
+			if !exists(recent) || !exists(old) || !exists(older) {
+				t.Fatal("disabled pruning removed a transcript")
+			}
+		})
+	}
 	t.Run("nothing to report adds no key", func(t *testing.T) {
 		h := newHarness(t, fakeConfig{})
-		start(t, h)
+		start(t, h, nil)
 		if got, ok := startEventTranscripts(t, h); ok {
 			t.Fatalf("transcripts %v", got)
 		}
@@ -245,7 +272,7 @@ func TestStartPrunesTranscripts(t *testing.T) {
 		other := filepath.Join(proj, tsA+".jsonl")
 		putTranscript(t, own, 150, 90*time.Hour)
 		putTranscript(t, other, 250, 90*time.Hour)
-		start(t, h)
+		start(t, h, nil)
 		got, _ := startEventTranscripts(t, h)
 		if got["removed"] != int64(1) || got["removed_bytes"] != int64(250) || got["kept"] != int64(0) || !exists(own) || exists(other) {
 			t.Fatalf("transcripts %v", got)
@@ -265,33 +292,41 @@ func TestStartPrunesTranscripts(t *testing.T) {
 }
 
 func TestStartProtectsOpenTranscripts(t *testing.T) {
-	for _, closed := range []bool{false, true} {
-		t.Run(fmt.Sprintf("closed=%v", closed), func(t *testing.T) {
-			h := newHarness(t, fakeConfig{})
-			first := h.startOK()
-			transcript := filepath.Join(ConfigDir(h.f.options().Home), "projects", "-w", first.Handle().SessionID+".jsonl")
-			if closed {
-				if err := first.Close(); err != nil {
+	for _, retention := range []*time.Duration{nil, new(time.Duration)} {
+		for _, closed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("retention=%v/closed=%v", retention, closed), func(t *testing.T) {
+				h := newHarness(t, fakeConfig{})
+				opts := h.f.options()
+				opts.TranscriptRetention = retention
+				first, err := h.start(opts)
+				if err != nil {
 					t.Fatal(err)
 				}
-				// Close must be idempotent, including its release of transcript protection.
-				if err := first.Close(); err != nil {
-					t.Fatal(err)
+				t.Cleanup(func() { first.Close() })
+				transcript := filepath.Join(ConfigDir(h.f.options().Home), "projects", "-w", first.Handle().SessionID+".jsonl")
+				if closed {
+					if err := first.Close(); err != nil {
+						t.Fatal(err)
+					}
+					// Close must be idempotent, including its release of transcript protection.
+					if err := first.Close(); err != nil {
+						t.Fatal(err)
+					}
 				}
-			}
-			putTranscript(t, transcript, 150, 90*time.Hour)
-			// startOK creates a distinct adapter, with the same configuration directory.
-			h.task.Dir = filepath.Join(t.TempDir(), "later")
-			h.startOK()
-			_, err := os.Stat(transcript)
-			if closed {
-				if !os.IsNotExist(err) {
-					t.Fatalf("closed session transcript: stat error %v, want not exist", err)
+				putTranscript(t, transcript, 150, 90*time.Hour)
+				// startOK creates a distinct adapter with default pruning, sharing the directory.
+				h.task.Dir = filepath.Join(t.TempDir(), "later")
+				h.startOK()
+				_, err = os.Stat(transcript)
+				if closed {
+					if !os.IsNotExist(err) {
+						t.Fatalf("closed session transcript: stat error %v, want not exist", err)
+					}
+				} else if err != nil {
+					t.Fatalf("open session transcript: %v", err)
 				}
-			} else if err != nil {
-				t.Fatalf("open session transcript: %v", err)
-			}
-		})
+			})
+		}
 	}
 }
 

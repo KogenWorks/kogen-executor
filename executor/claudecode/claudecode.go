@@ -44,9 +44,7 @@ const (
 	maxTurns = 150
 	// killGrace is the wait between SIGTERM and SIGKILL of the process group.
 	killGrace = 5 * time.Second
-	// transcriptRetention is how long a Claude Code session transcript under the configuration
-	// folder's projects directory is kept after its last modification. Every Start removes the
-	// older ones, except those of open sessions sharing the directory.
+	// transcriptRetention is the default age policy for Claude Code session transcripts.
 	transcriptRetention = 24 * time.Hour
 )
 
@@ -65,6 +63,11 @@ type Options struct {
 	// Token is the stored Claude Code subscription token (`claude setup-token`), set as
 	// fd 3 of every child that gets it; empty means none is stored.
 	Token string
+	// TranscriptRetention selects the maximum age since last modification for session
+	// transcripts under the configuration directory's projects folder. Nil defaults to
+	// 24 hours; a positive duration replaces that policy; a non-positive duration makes
+	// Start skip pruning. Open sessions remain protected regardless of this option.
+	TranscriptRetention *time.Duration
 }
 
 // New returns the Claude Code executor.
@@ -458,7 +461,11 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink
 		sessionID: sessionID, version: version, settingsPath: settingsPath, pol: pol,
 		role: t.Role, schema: schema,
 	}
-	transcripts := protectTranscripts(ConfigDir(a.opts.Home), s).event()
+	retention := transcriptRetention
+	if a.opts.TranscriptRetention != nil {
+		retention = *a.opts.TranscriptRetention
+	}
+	transcripts := protectTranscripts(ConfigDir(a.opts.Home), s, retention).event()
 	started := map[string]any{
 		"event":               "executor_started",
 		"executor":            executor.ClaudeCode,

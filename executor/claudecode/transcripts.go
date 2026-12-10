@@ -23,7 +23,7 @@ var openTranscripts = struct {
 	dirs map[string]map[*session]struct{}
 }{dirs: make(map[string]map[*session]struct{})}
 
-func protectTranscripts(configDir string, s *session) transcriptReport {
+func protectTranscripts(configDir string, s *session, retention time.Duration) transcriptReport {
 	// ensureRuntime has already prepared the directory. Resolve aliases before sharing ownership.
 	abs, _ := filepath.Abs(configDir)
 	s.configDir = resolveReal(abs)
@@ -33,11 +33,14 @@ func protectTranscripts(configDir string, s *session) transcriptReport {
 		openTranscripts.dirs[s.configDir] = make(map[*session]struct{})
 	}
 	openTranscripts.dirs[s.configDir][s] = struct{}{}
+	if retention <= 0 {
+		return transcriptReport{}
+	}
 	names := make(map[string]bool)
 	for session := range openTranscripts.dirs[s.configDir] {
 		names[session.sessionID+".jsonl"] = true
 	}
-	return pruneTranscripts(configDir, time.Now(), transcriptRetention, names)
+	return pruneTranscripts(configDir, time.Now(), retention, names)
 }
 
 func releaseTranscript(s *session) {

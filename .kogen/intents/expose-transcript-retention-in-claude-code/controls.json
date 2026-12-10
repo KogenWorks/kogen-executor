@@ -1,0 +1,54 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/claudecode.go": {
+        "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -65,6 +65,9 @@\n \t// Token is the stored Claude Code subscription token (`claude setup-token`), set as\n \t// fd 3 of every child that gets it; empty means none is stored.\n \tToken string\n+\t// TranscriptRetention sets the transcript age policy: nil uses 24 hours;\n+\t// a positive duration overrides it; a non-positive duration disables pruning.\n+\tTranscriptRetention *time.Duration\n }\n \n // New returns the Claude Code executor.\n"
+      },
+      "executor/claudecode/transcripts.go": {
+        "patch": "--- a/executor/claudecode/transcripts.go\n+++ b/executor/claudecode/transcripts.go\n@@ -37,7 +37,14 @@\n \tfor session := range openTranscripts.dirs[s.configDir] {\n \t\tnames[session.sessionID+\".jsonl\"] = true\n \t}\n-\treturn pruneTranscripts(configDir, time.Now(), transcriptRetention, names)\n+\tretention := transcriptRetention\n+\tif s.a.opts.TranscriptRetention != nil {\n+\t\tretention = *s.a.opts.TranscriptRetention\n+\t}\n+\tif retention <= 0 {\n+\t\treturn transcriptReport{}\n+\t}\n+\treturn pruneTranscripts(configDir, time.Now(), retention, names)\n }\n \n func releaseTranscript(s *session) {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "omission disables pruning",
+      "scenario": "Default age policy",
+      "step": "Then expose-transcript-retention-in-claude-code: the transcript is absent after a successful Start",
+      "files": {
+        "executor/claudecode/transcripts.go": {
+          "patch": "--- a/executor/claudecode/transcripts.go\n+++ b/executor/claudecode/transcripts.go\n@@ -37,7 +37,7 @@\n \tfor session := range openTranscripts.dirs[s.configDir] {\n \t\tnames[session.sessionID+\".jsonl\"] = true\n \t}\n-\tretention := transcriptRetention\n+\tretention := time.Duration(0)\n \tif s.a.opts.TranscriptRetention != nil {\n \t\tretention = *s.a.opts.TranscriptRetention\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "positive override still uses fixed policy",
+      "scenario": "Supplied retention period",
+      "step": "Then expose-transcript-retention-in-claude-code: the transcript is present after a successful Start",
+      "files": {
+        "executor/claudecode/transcripts.go": {
+          "patch": "--- a/executor/claudecode/transcripts.go\n+++ b/executor/claudecode/transcripts.go\n@@ -39,7 +39,9 @@\n \t}\n \tretention := transcriptRetention\n \tif s.a.opts.TranscriptRetention != nil {\n-\t\tretention = *s.a.opts.TranscriptRetention\n+\t\tif *s.a.opts.TranscriptRetention <= 0 {\n+\t\t\tretention = *s.a.opts.TranscriptRetention\n+\t\t}\n \t}\n \tif retention <= 0 {\n \t\treturn transcriptReport{}\n"
+        }
+      }
+    },
+    {
+      "name": "disabled option uses default policy",
+      "scenario": "Retention disabled",
+      "step": "Then expose-transcript-retention-in-claude-code: the transcript is present after a successful Start without a pruning report",
+      "files": {
+        "executor/claudecode/transcripts.go": {
+          "patch": "--- a/executor/claudecode/transcripts.go\n+++ b/executor/claudecode/transcripts.go\n@@ -38,7 +38,7 @@\n \t\tnames[session.sessionID+\".jsonl\"] = true\n \t}\n \tretention := transcriptRetention\n-\tif s.a.opts.TranscriptRetention != nil {\n+\tif s.a.opts.TranscriptRetention != nil && *s.a.opts.TranscriptRetention > 0 {\n \t\tretention = *s.a.opts.TranscriptRetention\n \t}\n \tif retention <= 0 {\n"
+        }
+      }
+    },
+    {
+      "name": "positive override disables pruning",
+      "scenario": "Supplied retention period",
+      "step": "Then expose-transcript-retention-in-claude-code: the transcript is absent after a successful Start",
+      "files": {
+        "executor/claudecode/transcripts.go": {
+          "patch": "--- a/executor/claudecode/transcripts.go\n+++ b/executor/claudecode/transcripts.go\n@@ -39,7 +39,7 @@\n \t}\n \tretention := transcriptRetention\n \tif s.a.opts.TranscriptRetention != nil {\n-\t\tretention = *s.a.opts.TranscriptRetention\n+\t\tretention = 0\n \t}\n \tif retention <= 0 {\n \t\treturn transcriptReport{}\n"
+        }
+      }
+    }
+  ]
+}
