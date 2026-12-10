@@ -72,73 +72,117 @@ func (r transcriptReport) event() map[string]any {
 	}
 }
 
+// Keep directory streams, rather than replaying entries to find a saved position. A scan
+// belongs to the resolved configuration directory, not to an adapter or open session.
+var transcriptScans = struct {
+	sync.Mutex
+	dirs map[string]*transcriptScan
+}{dirs: make(map[string]*transcriptScan)}
+
+type transcriptScan struct {
+	area   *os.Root
+	dir    *os.File
+	folder *os.Root
+	files  *os.File
+	name   string
+}
+
+func (s *transcriptScan) closeFolder() {
+	if s.files != nil {
+		s.files.Close()
+		s.folder.Close()
+		s.files, s.folder = nil, nil
+	}
+}
+
+func (s *transcriptScan) close() {
+	s.closeFolder()
+	s.dir.Close()
+	s.area.Close()
+}
+
+// sameTranscriptDir also rejects a directory that has been replaced by a symlink.
+func sameTranscriptDir(dir *os.File, fi os.FileInfo) bool {
+	opened, err := dir.Stat()
+	return err == nil && fi.IsDir() && os.SameFile(opened, fi)
+}
+
 // pruneTranscripts removes the session transcripts under <config>/projects that were last
 // modified more than retention before now, except the protected names. Only regular
 // <uuid>.jsonl files directly inside real working-directory folders are candidates; symlinks are
 // never followed and every removal goes through an os.Root of the transcript area. At most
-// transcriptEntryBound directory entries are read.
+// transcriptEntryBound directory entries are read. Interrupted scans continue on the next call.
 func pruneTranscripts(configDir string, now time.Time, retention time.Duration, protected map[string]bool) transcriptReport {
+	transcriptScans.Lock()
+	defer transcriptScans.Unlock()
 	var rep transcriptReport
-	area := filepath.Join(configDir, "projects")
-	if fi, err := os.Lstat(area); err != nil || !fi.IsDir() {
+	abs, _ := filepath.Abs(configDir)
+	key := resolveReal(abs)
+	area := filepath.Join(key, "projects")
+	fi, err := os.Lstat(area)
+	s := transcriptScans.dirs[key]
+	if s != nil && (err != nil || !sameTranscriptDir(s.dir, fi)) {
+		s.close()
+		delete(transcriptScans.dirs, key)
+		s = nil
+	}
+	if err != nil || !fi.IsDir() {
 		return rep
 	}
-	root, err := os.OpenRoot(area)
-	if err != nil {
-		return rep
+	if s == nil {
+		root, err := os.OpenRoot(area)
+		if err != nil {
+			return rep
+		}
+		dir, err := root.Open(".")
+		if err != nil {
+			root.Close()
+			return rep
+		}
+		s = &transcriptScan{area: root, dir: dir}
+		transcriptScans.dirs[key] = s
 	}
-	defer root.Close()
-	dir, err := root.Open(".")
-	if err != nil {
-		return rep
+	if s.files != nil {
+		fi, err := s.area.Lstat(s.name)
+		if err != nil || !sameTranscriptDir(s.files, fi) {
+			s.closeFolder()
+		}
 	}
-	defer dir.Close()
 
 	read := 0
 	for read < transcriptEntryBound {
-		entries, err := dir.ReadDir(min(transcriptBatch, transcriptEntryBound-read))
-		read += len(entries)
-		for _, e := range entries {
-			if !e.Type().IsDir() {
-				continue
+		if s.files == nil {
+			// Read one project at a time so no already-charged projects are lost when
+			// a folder consumes the remaining budget.
+			entries, err := s.dir.ReadDir(1)
+			read += len(entries)
+			if len(entries) != 0 && entries[0].Type().IsDir() {
+				s.name = entries[0].Name()
+				folder, openErr := s.area.OpenRoot(s.name)
+				if openErr == nil {
+					files, openErr := folder.Open(".")
+					if openErr != nil {
+						folder.Close()
+					} else {
+						s.folder, s.files = folder, files
+					}
+				}
 			}
-			read += pruneFolder(root, e.Name(), now, retention, protected, transcriptEntryBound-read, &rep)
+			if err != nil {
+				s.close()
+				delete(transcriptScans.dirs, key)
+				break
+			}
+			continue
 		}
-		if err != nil {
-			break
-		}
-	}
-	rep.boundReached = read >= transcriptEntryBound
-	return rep
-}
-
-// pruneFolder examines one working-directory folder, reading at most budget entries, and returns
-// how many it read.
-func pruneFolder(area *os.Root, name string, now time.Time, retention time.Duration, protected map[string]bool, budget int, rep *transcriptReport) int {
-	if budget <= 0 {
-		return 0
-	}
-	folder, err := area.OpenRoot(name)
-	if err != nil {
-		return 0
-	}
-	defer folder.Close()
-	dir, err := folder.Open(".")
-	if err != nil {
-		return 0
-	}
-	defer dir.Close()
-
-	read := 0
-	for read < budget {
-		entries, err := dir.ReadDir(min(transcriptBatch, budget-read))
+		entries, err := s.files.ReadDir(min(transcriptBatch, transcriptEntryBound-read))
 		read += len(entries)
 		for _, e := range entries {
 			n := e.Name()
 			if protected[n] || !transcriptName.MatchString(n) {
 				continue
 			}
-			fi, err := folder.Lstat(n)
+			fi, err := s.folder.Lstat(n)
 			if err != nil || !fi.Mode().IsRegular() {
 				continue
 			}
@@ -146,7 +190,7 @@ func pruneFolder(area *os.Root, name string, now time.Time, retention time.Durat
 				rep.kept++
 				continue
 			}
-			if err := folder.Remove(n); err != nil {
+			if err := s.folder.Remove(n); err != nil {
 				rep.removeFailed++
 				continue
 			}
@@ -154,8 +198,9 @@ func pruneFolder(area *os.Root, name string, now time.Time, retention time.Durat
 			rep.removedBytes += fi.Size()
 		}
 		if err != nil {
-			break
+			s.closeFolder()
 		}
 	}
-	return read
+	rep.boundReached = read >= transcriptEntryBound
+	return rep
 }
