@@ -1,0 +1,111 @@
+package antigravity
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os/exec"
+	"strings"
+	"syscall"
+
+	"github.com/KogenAI/kogen-executor/executor"
+)
+
+type adapter struct{}
+type session struct {
+	task   executor.Task
+	handle executor.Handle
+}
+
+func New() executor.Executor { return adapter{} }
+func (adapter) Describe() executor.Descriptor {
+	version := "agy unknown"
+	if out, err := exec.Command("agy", "--version").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
+		version = "agy " + strings.TrimSpace(string(out))
+	}
+	roles := []string{executor.RoleShape, executor.RoleBuild, executor.RoleReview}
+	caps := make(map[string]executor.RoleCapabilities)
+	for _, role := range roles {
+		caps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}
+	}
+	return executor.Descriptor{Name: executor.Antigravity, Contract: executor.Contract, Version: version, Capabilities: executor.Capabilities{Roles: roles, Resume: executor.ResumeNone, Usage: executor.UsageHarness}, RoleCapabilities: caps}
+}
+func (a adapter) Start(ctx context.Context, task executor.Task, emit executor.Sink) (executor.Session, error) {
+	d := a.Describe()
+	return &session{task: task, handle: executor.Handle{Executor: executor.Antigravity, Role: task.Role, Version: d.Version, Resume: executor.ResumeNone}}, nil
+}
+func (s *session) Handle() executor.Handle { return s.handle }
+func (s *session) Close() error            { return nil }
+func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundResult, error) {
+	if !s.task.Deadline.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, s.task.Deadline)
+		defer cancel()
+	}
+	prompt := s.task.Brief.Stable + "\n\n" + s.task.Brief.Dynamic
+	if len(s.task.Schema) > 0 {
+		prompt += "\n\n" + string(s.task.Schema)
+	}
+	if in.Feedback != "" {
+		prompt += "\n\n" + in.Feedback
+	}
+	cmd := exec.Command("agy", "-p="+prompt, "--model", s.task.Model, "--effort", s.task.Effort, "--output-format", "json")
+	cmd.Dir = s.task.Root
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if ctx.Err() != nil {
+		return executor.RoundResult{}, contextError(ctx)
+	}
+	if err := cmd.Start(); err != nil {
+		return executor.RoundResult{}, executor.Fail(executor.ReasonUnavailable, "agy is missing")
+	}
+	done := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		select {
+		case <-ctx.Done():
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		case <-done:
+		}
+	}()
+	_ = cmd.Wait()
+	close(done)
+	<-stopped
+	if ctx.Err() != nil {
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		return executor.RoundResult{}, contextError(ctx)
+	}
+	data := bytes.TrimSpace(out.Bytes())
+	if !json.Valid(data) {
+		return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "agy output is not valid JSON")
+	}
+	result := executor.RoundResult{Ending: executor.EndFinish, Handle: s.handle, Usage: executor.Usage{State: executor.UsageUnknown, Source: executor.UsageNone}}
+	if s.task.Role != executor.RoleBuild {
+		result.Structured = append(json.RawMessage(nil), data...)
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) == nil {
+		var ending string
+		_ = json.Unmarshal(fields["ending"], &ending)
+		if ending == "no_call" {
+			result.Ending = executor.EndNoCall
+		}
+		var usage struct {
+			Input  *int `json:"input"`
+			Cached *int `json:"cached"`
+			Output *int `json:"output"`
+		}
+		if json.Unmarshal(fields["usage"], &usage) == nil && usage.Input != nil && usage.Cached != nil && usage.Output != nil {
+			result.Usage = executor.Usage{Input: usage.Input, Cached: usage.Cached, Output: usage.Output, State: executor.UsageComplete, Source: executor.UsageHarness}
+		}
+	}
+	return result, nil
+}
+func contextError(ctx context.Context) error {
+	if ctx.Err() == context.DeadlineExceeded {
+		return executor.Fail(executor.ReasonDeadline, "agy deadline passed")
+	}
+	return executor.Fail(executor.ReasonInterrupted, "agy interrupted")
+}

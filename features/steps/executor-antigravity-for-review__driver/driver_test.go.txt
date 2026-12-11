@@ -1,0 +1,161 @@
+package antigravity_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-executor/executor/antigravity"
+	"github.com/KogenAI/kogen-executor/executor/conformance"
+	"github.com/KogenAI/kogen-loop/sys"
+)
+
+const accFakeAgy = `#!/bin/sh
+if [ "$1" = "--version" ]; then echo 1.5.29; exit 0; fi
+n=$(( $(cat "$AGY_STATE/count" 2>/dev/null || echo 0) + 1 ))
+echo $n > "$AGY_STATE/count"
+for a in "$@"; do printf '%s\0' "$a"; done > "$AGY_STATE/argv-$n"
+pwd -P > "$AGY_STATE/cwd-$n"
+if [ -f "$AGY_STATE/actions-$n.sh" ]; then sh "$AGY_STATE/actions-$n.sh"; fi
+cat "$AGY_STATE/out-$n"
+exit $(cat "$AGY_STATE/exit-$n" 2>/dev/null || echo 0)
+`
+
+func accInstallFake(t *testing.T) string {
+	t.Helper()
+	bin, state := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(accFakeAgy), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGY_STATE", state)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return state
+}
+
+func accWriteState(t *testing.T, state, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(state, name), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func accArgv(t *testing.T, state string, n int) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(state, "argv-"+strconv.Itoa(n)))
+	if err != nil {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
+}
+
+func accQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+type accReport struct {
+	Argv   []string
+	Cwd    string
+	Root   string
+	Result *executor.RoundResult
+	Class  string
+	Reason string
+	Detail string
+}
+
+func TestAGYReport(t *testing.T) {
+	state := accInstallFake(t)
+	if os.Getenv("AGY_MODE") == "missing" {
+		t.Setenv("PATH", t.TempDir())
+	}
+	accWriteState(t, state, "out-1", os.Getenv("AGY_OUTPUT"))
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := executor.Task{
+		Role: os.Getenv("AGY_ROLE"), Root: root, Model: os.Getenv("AGY_MODEL"), Effort: os.Getenv("AGY_EFFORT"),
+		RunID: "run-1", Brief: executor.Brief{Stable: os.Getenv("AGY_STABLE"), Dynamic: os.Getenv("AGY_DYNAMIC")},
+		Schema: json.RawMessage(`{"type":"object"}`), Home: t.TempDir(), Dir: t.TempDir(),
+	}
+	rep := accReport{Root: root}
+	var runErr error
+	sess, err := antigravity.New().Start(context.Background(), task, func(map[string]any) {})
+	if err == nil {
+		defer sess.Close()
+		var res executor.RoundResult
+		if res, err = sess.Round(context.Background(), executor.Input{}); err == nil {
+			rep.Result = &res
+		}
+	}
+	runErr = err
+	if runErr != nil {
+		if e, ok := sys.AsError(runErr); ok {
+			rep.Class, rep.Reason, rep.Detail = e.Class, e.Reason, e.Detail
+		} else {
+			rep.Class, rep.Detail = "untyped", runErr.Error()
+		}
+	}
+	rep.Argv = accArgv(t, state, 1)
+	if b, err := os.ReadFile(filepath.Join(state, "cwd-1")); err == nil {
+		rep.Cwd = strings.TrimSpace(string(b))
+	}
+	b, _ := json.Marshal(rep)
+	fmt.Println("AGY_REPORT " + string(b))
+}
+
+type accDriver struct{ state string }
+
+func (d *accDriver) Name() string { return executor.Antigravity }
+
+func (d *accDriver) Prepare(t *testing.T, root string, s conformance.Script) (executor.Executor, executor.Task) {
+	d.state = accInstallFake(t)
+	for i, r := range s.Rounds {
+		var sh strings.Builder
+		for _, a := range r.Actions {
+			switch {
+			case a.Write != nil:
+				sh.WriteString("mkdir -p \"$(dirname " + accQuote(a.Write.Path) + ")\"\nprintf %s " + accQuote(a.Write.Content) + " > " + accQuote(a.Write.Path) + "\n")
+			case a.Shell != "":
+				sh.WriteString(a.Shell + "\n")
+			case a.SpawnOrphan:
+				sh.WriteString("mkdir -p .conformance\nsleep 300 &\necho $! > " + conformance.ChildPIDPath + "\n")
+			}
+		}
+		n := strconv.Itoa(i + 1)
+		accWriteState(t, d.state, "actions-"+n+".sh", sh.String())
+		out := string(r.Structured)
+		if out == "" {
+			claim, _ := json.Marshal(map[string]any{"result": r.Claim, "ending": r.End, "usage": r.Usage})
+			out = string(claim)
+		}
+		accWriteState(t, d.state, "out-"+n, out)
+	}
+	return antigravity.New(), executor.Task{
+		Model: "gemini-3-pro", Effort: "high", RunID: "run-1", MaxRounds: 6,
+		Brief: executor.Brief{Stable: "STABLE brief", Dynamic: "DYNAMIC files"},
+		Home:  t.TempDir(), Dir: filepath.Join(t.TempDir(), "executor"),
+	}
+}
+
+func (d *accDriver) Feedback(t *testing.T) []string {
+	var out []string
+	for n := 2; ; n++ {
+		argv := accArgv(t, d.state, n)
+		if argv == nil {
+			return out
+		}
+		for _, a := range argv {
+			if strings.Contains(a, conformance.Feedback(n)) {
+				out = append(out, conformance.Feedback(n))
+			}
+		}
+	}
+}
+
+func TestAGYConformance(t *testing.T) {
+	conformance.Run(t, &accDriver{})
+}
