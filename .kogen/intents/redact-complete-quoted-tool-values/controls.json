@@ -1,0 +1,71 @@
+{
+ "correct": {
+  "files": {
+   "executor/claudecode/arguments.go": {
+    "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 82e5bf3..6153f75 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -115,12 +115,12 @@ func secretNamed(name, value string) bool {\n \treturn tokens && !isCount(value)\n }\n \n-const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"[^\"]*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n+const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"(?:\\\\.|[^\"\\\\])*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n \n var (\n-\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H|--header)\\s+(?:\"[A-Za-z0-9_-]+:[^\"\\r\\n]*\"|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n+\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:[^\"\\r\\n]*\"|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u|--user)\\s+(?:\"[^\"\\s:]+:(?:\\\\.|[^\"\\\\])*\"|'[^'\\s:]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\"\\s:]+:(?:\\\\.|[^\"\\\\])*\"|'[^'\\s:]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*[A-Za-z]+\\s+)[^\\s'\"]+`)\n"
+   }
+  }
+ },
+ "wrong": [
+  {
+   "name": "assign",
+   "scenario": "An escaped quote does not leave the tail of a quoted assignment visible",
+   "step": "Then redact-complete-quoted-tool-values: the logged command is exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6153f75..1e2f832 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -117,6 +117,8 @@ func secretNamed(name, value string) bool {\n \n const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"(?:\\\\.|[^\"\\\\])*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n \n+const oldArgValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"[^\"]*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n+\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:[^\"\\r\\n]*\"|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n@@ -128,7 +130,7 @@ var (\n \t\t`|\\b(?:sk_live_|rk_live_|sk_test_)[A-Za-z0-9]{24,}|\\bglpat-[A-Za-z0-9_-]{20,}|\\bnpm_[A-Za-z0-9]{36,}|\\bAIza[A-Za-z0-9_-]{35,}|\\bxapp-[A-Za-z0-9-]+` +\n \t\t`|\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+`)\n \treCookie      = regexp.MustCompile(`(?i)(^|[\\s\"'])((?:Set-)?Cookie:[ \\t]*)`)\n-\treAssignValue = regexp.MustCompile(`^(?:` + argValue + `)`)\n+\treAssignValue = regexp.MustCompile(`^(?:` + oldArgValue + `)`)\n \treOption      = regexp.MustCompile(`(^|\\s)(--?[A-Za-z0-9_][A-Za-z0-9_-]*)(\\s+)(?:` + argValue + `)`)\n )\n \n"
+    }
+   }
+  },
+  {
+   "name": "option",
+   "scenario": "An escaped quote does not leave the tail of a quoted option value visible",
+   "step": "Then redact-complete-quoted-tool-values: the logged command is exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6153f75..1c59870 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -117,6 +117,8 @@ func secretNamed(name, value string) bool {\n \n const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"(?:\\\\.|[^\"\\\\])*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n \n+const oldArgValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"[^\"]*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n+\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:[^\"\\r\\n]*\"|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n@@ -129,7 +131,7 @@ var (\n \t\t`|\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+`)\n \treCookie      = regexp.MustCompile(`(?i)(^|[\\s\"'])((?:Set-)?Cookie:[ \\t]*)`)\n \treAssignValue = regexp.MustCompile(`^(?:` + argValue + `)`)\n-\treOption      = regexp.MustCompile(`(^|\\s)(--?[A-Za-z0-9_][A-Za-z0-9_-]*)(\\s+)(?:` + argValue + `)`)\n+\treOption      = regexp.MustCompile(`(^|\\s)(--?[A-Za-z0-9_][A-Za-z0-9_-]*)(\\s+)(?:` + oldArgValue + `)`)\n )\n \n // secretEnvValues are the values of the secret-named NAME=VALUE entries of env that are long\n"
+    }
+   }
+  },
+  {
+   "name": "user",
+   "scenario": "An equals-form user option redacts only the password",
+   "step": "Then redact-complete-quoted-tool-values: the logged command is exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6153f75..75bb548 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -120,7 +120,7 @@ const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:[^\"\\r\\n]*\"|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\"\\s:]+:(?:\\\\.|[^\"\\\\])*\"|'[^'\\s:]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u|--user)\\s+(?:\"[^\"\\s:]+:(?:\\\\.|[^\"\\\\])*\"|'[^'\\s:]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*[A-Za-z]+\\s+)[^\\s'\"]+`)\n"
+    }
+   }
+  },
+  {
+   "name": "header",
+   "scenario": "An equals-form header option redacts only the secret header value",
+   "step": "Then redact-complete-quoted-tool-values: the logged command is exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6153f75..c454948 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -118,7 +118,7 @@ func secretNamed(name, value string) bool {\n const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"(?:\\\\.|[^\"\\\\])*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n \n var (\n-\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:[^\"\\r\\n]*\"|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n+\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H|--header)\\s+(?:\"[A-Za-z0-9_-]+:[^\"\\r\\n]*\"|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\"\\s:]+:(?:\\\\.|[^\"\\\\])*\"|'[^'\\s:]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n"
+    }
+   }
+  },
+  {
+   "name": "headeralways",
+   "scenario": "An equals-form header that is not secret stays unchanged",
+   "step": "Then redact-complete-quoted-tool-values: the logged command is exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6153f75..4856b0d 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -166,7 +166,7 @@ func redactSecrets(s string, envValues []string) string {\n \t\tfor start < len(match)-1 && (match[start] == ' ' || match[start] == '\\t') {\n \t\t\tstart++\n \t\t}\n-\t\tif name != \"COOKIE\" && name != \"SET-COOKIE\" && !strings.Contains(name, \"KEY\") && !strings.Contains(name, \"TOKEN\") && !strings.Contains(name, \"SECRET\") && !strings.Contains(name, \"AUTH\") && !secretNamed(rawName, match[start:len(match)-1]) {\n+\t\tif name == \"\" {\n \t\t\treturn match\n \t\t}\n \t\treturn match[:start] + redactMark + match[len(match)-1:]\n"
+    }
+   }
+  },
+  {
+   "name": "closequote",
+   "scenario": "An equals-form header option redacts only the secret header value",
+   "step": "Then redact-complete-quoted-tool-values: the logged command is exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6153f75..6d28559 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -169,7 +169,7 @@ func redactSecrets(s string, envValues []string) string {\n \t\tif name != \"COOKIE\" && name != \"SET-COOKIE\" && !strings.Contains(name, \"KEY\") && !strings.Contains(name, \"TOKEN\") && !strings.Contains(name, \"SECRET\") && !strings.Contains(name, \"AUTH\") && !secretNamed(rawName, match[start:len(match)-1]) {\n \t\t\treturn match\n \t\t}\n-\t\treturn match[:start] + redactMark + match[len(match)-1:]\n+\t\treturn match[:start] + redactMark\n \t})\n \ts = redactCookies(s)\n \ts = reAuthHeader.ReplaceAllString(s, \"${1}\"+redactMark)\n"
+    }
+   }
+  }
+ ]
+}

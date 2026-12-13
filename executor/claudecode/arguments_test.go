@@ -68,6 +68,13 @@ func TestToolArgumentsRedactionRules(t *testing.T) {
 	t.Parallel()
 	env := []string{"DEPLOY_TOKEN=env-held-FAKE-value-5678", "SHORT_TOKEN=abc1234", "TINY_SECRET=8charsOK", "PATH=/usr/bin"}
 	cases := []struct{ in, want string }{
+		{`TOKEN="abc\"fixtureTail" next`, `TOKEN=[redacted] next`},
+		{`tool --token "abc\"fixtureTail" run`, `tool --token [redacted] run`},
+		{`curl --user=admin:fixtureTail h`, `curl --user=admin:[redacted] h`},
+		{`curl --header="X-Auth: fixtureTail" h`, `curl --header="X-Auth: [redacted]" h`},
+		{`curl --user admin:fixtureTail --header "X-Auth: fixtureTail" h`, `curl --user admin:[redacted] --header "X-Auth: [redacted]" h`},
+		{`curl --header="Content-Type: text/plain" h`, `curl --header="Content-Type: text/plain" h`},
+		{`tool --token-count 35 run`, `tool --token-count 35 run`},
 		{"echo env-held-FAKE-value-5678 abc1234 8charsOK", "echo [redacted] abc1234 [redacted]"},
 		{"a -----BEGIN RSA PRIVATE KEY-----\nbody\n-----END RSA PRIVATE KEY-----\nb", "a [redacted]\nb"},
 		{"a -----BEGIN PRIVATE KEY-----\nbody", "a [redacted]"},
