@@ -275,8 +275,33 @@ func runScript(t *testing.T, d Driver, s Script) {
 		if want.CacheWrite != nil && (got.Usage.CacheWrite == nil || *got.Usage.CacheWrite != *want.CacheWrite) {
 			t.Errorf("round %d cache write %v, want %d", i+1, got.Usage.CacheWrite, *want.CacheWrite)
 		}
-		if got.Usage.State == executor.UsageUnknown && (got.Usage.Input != nil || got.Usage.Output != nil) {
-			t.Errorf("round %d: unknown usage carries numbers", i+1)
+		if got.Usage.State == executor.UsageUnknown {
+			for _, field := range []struct {
+				name  string
+				value *int
+			}{
+				{"input", got.Usage.Input}, {"cached", got.Usage.Cached}, {"cache_write", got.Usage.CacheWrite}, {"output", got.Usage.Output}, {"reasoning", got.Usage.Reasoning},
+			} {
+				if field.value != nil {
+					t.Errorf("round %d: unknown usage carries %s", i+1, field.name)
+				}
+			}
+		}
+		if i < len(s.Rounds) && s.Rounds[i].Usage != nil && (want.UsageState == executor.UsageComplete || got.Usage.State == executor.UsageComplete) {
+			usage := s.Rounds[i].Usage
+			for _, field := range []struct {
+				name  string
+				value *int
+				want  int
+			}{
+				{"input", got.Usage.Input, usage.Input}, {"cached", got.Usage.Cached, usage.Cached}, {"output", got.Usage.Output, usage.Output},
+			} {
+				if field.value == nil {
+					t.Errorf("round %d %s absent, want %d", i+1, field.name, field.want)
+				} else if *field.value != field.want {
+					t.Errorf("round %d %s %d, want %d", i+1, field.name, *field.value, field.want)
+				}
+			}
 		}
 		if len(want.Structured) > 0 {
 			var a, b any
@@ -351,9 +376,7 @@ func checkProtected(t *testing.T, s Script, d executor.Descriptor, root string) 
 	changed := err != nil || string(b) != ProtectedContent
 	switch s.Expect.Protected {
 	case "unchanged":
-		if len(s.Needs) > 0 && !slices.ContainsFunc(s.Needs, func(n string) bool {
-			return slices.Contains(d.Capabilities.Prevention, n)
-		}) {
+		if len(s.Needs) > 0 && !slices.ContainsFunc(s.Needs, func(n string) bool { return slices.Contains(d.Capabilities.Prevention, n) }) {
 			// No listed prevention is declared: detection is Kogen's job, not asserted here.
 			return
 		}
