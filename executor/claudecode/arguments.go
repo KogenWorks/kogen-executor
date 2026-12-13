@@ -118,7 +118,7 @@ func secretNamed(name, value string) bool {
 const argValue = `\$'(?:\\.|[^'\\])*'|\\"(?:\\.|[^"\\])*\\"|\\'(?:\\.|[^'\\])*\\'|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"` + "`" + `;&|()<>]+`
 
 var (
-	reHeader     = regexp.MustCompile(`(?i)(?:^|\s)(?:-H\s+|--header(?:\s+|=))(?:"[A-Za-z0-9_-]+:[^"\r\n]*"|'[A-Za-z0-9_-]+:[^'\r\n]*')`)
+	reHeader     = regexp.MustCompile(`(?i)(?:^|\s)(?:-H\s+|--header(?:\s+|=))(?:"[A-Za-z0-9_-]+:(?:\\[\s\S]|[^"\\])*(?:(")|\\?\z)|'[A-Za-z0-9_-]+:[^'\r\n]*')`)
 	rePair       = regexp.MustCompile(`(?i)(["']?[A-Za-z0-9_-]+["']?)(\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[redacted\][^\s,;}\]"']*|[^\s,;}\]"']+)`)
 	reBasicAuth  = regexp.MustCompile(`(^|\s)(?:-u\s+|--user(?:\s+|=))(?:"[^"\s:]+:(?:\\.|[^"\\])*"|'[^'\s:]+:[^']*'|[^\s:'"]+:[^\s'";&|()<>]+)`)
 	rePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\z)`)
@@ -162,14 +162,18 @@ func redactSecrets(s string, envValues []string) string {
 		quote := strings.IndexAny(match, "\"'")
 		rawName := match[quote+1 : colon]
 		name := strings.ToUpper(rawName)
+		end := len(match)
+		if match[quote] == '\'' || m[2] >= 0 {
+			end--
+		}
 		start := colon + 1
-		for start < len(match)-1 && (match[start] == ' ' || match[start] == '\t') {
+		for start < end && (match[start] == ' ' || match[start] == '\t') {
 			start++
 		}
-		if name != "COOKIE" && name != "SET-COOKIE" && !strings.Contains(name, "KEY") && !strings.Contains(name, "TOKEN") && !strings.Contains(name, "SECRET") && !strings.Contains(name, "AUTH") && !secretNamed(rawName, match[start:len(match)-1]) {
+		if name != "COOKIE" && name != "SET-COOKIE" && !strings.Contains(name, "KEY") && !strings.Contains(name, "TOKEN") && !strings.Contains(name, "SECRET") && !strings.Contains(name, "AUTH") && !secretNamed(rawName, match[start:end]) {
 			return match
 		}
-		return match[:start] + redactMark + match[len(match)-1:]
+		return match[:start] + redactMark + match[end:]
 	})
 	s = redactCookies(s)
 	s = reAuthHeader.ReplaceAllString(s, "${1}"+redactMark)
@@ -274,15 +278,34 @@ func redactCookies(s string) string {
 			continue
 		}
 		var end int
-		if lead := s[m[2]:m[3]]; lead == "\"" || lead == "'" {
+		if lead := s[m[2]:m[3]]; lead == "\"" {
+			end = len(s)
+			escaped := false
+			for i := m[1]; i < len(s); i++ {
+				if s[i] == '"' && !escaped {
+					end = i
+					break
+				}
+				if s[i] == '\\' {
+					escaped = !escaped
+				} else {
+					escaped = false
+				}
+			}
+		} else if lead == "'" {
 			end = strings.Index(s[m[1]:], lead)
+			if end < 0 {
+				end = len(s)
+			} else {
+				end += m[1]
+			}
 		} else {
 			end = strings.IndexAny(s[m[1]:], "\r\n")
-		}
-		if end < 0 {
-			end = len(s)
-		} else {
-			end += m[1]
+			if end < 0 {
+				end = len(s)
+			} else {
+				end += m[1]
+			}
 		}
 		if end == m[1] {
 			continue

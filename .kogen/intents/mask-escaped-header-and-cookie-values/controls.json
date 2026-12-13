@@ -1,0 +1,81 @@
+{
+ "correct": {
+  "files": {
+   "executor/claudecode/arguments.go": {
+    "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6153f75..6e9c06c 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -118,7 +118,7 @@ func secretNamed(name, value string) bool {\n const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"(?:\\\\.|[^\"\\\\])*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n \n var (\n-\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:[^\"\\r\\n]*\"|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n+\treHeader     = regexp.MustCompile(`(?is)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:(?:\\\\.|[^\"\\\\\\r\\n])*\"|(?:\\\\.|[^\"\\\\])*\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\"\\s:]+:(?:\\\\.|[^\"\\\\])*\"|'[^'\\s:]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n@@ -162,14 +162,18 @@ func redactSecrets(s string, envValues []string) string {\n \t\tquote := strings.IndexAny(match, \"\\\"'\")\n \t\trawName := match[quote+1 : colon]\n \t\tname := strings.ToUpper(rawName)\n+\t\tend := len(match)\n+\t\tif closingQuote(match[quote+1:]) >= 0 || match[quote] == '\\'' {\n+\t\t\tend--\n+\t\t}\n \t\tstart := colon + 1\n-\t\tfor start < len(match)-1 && (match[start] == ' ' || match[start] == '\\t') {\n+\t\tfor start < end && (match[start] == ' ' || match[start] == '\\t') {\n \t\t\tstart++\n \t\t}\n-\t\tif name != \"COOKIE\" && name != \"SET-COOKIE\" && !strings.Contains(name, \"KEY\") && !strings.Contains(name, \"TOKEN\") && !strings.Contains(name, \"SECRET\") && !strings.Contains(name, \"AUTH\") && !secretNamed(rawName, match[start:len(match)-1]) {\n+\t\tif name != \"COOKIE\" && name != \"SET-COOKIE\" && !strings.Contains(name, \"KEY\") && !strings.Contains(name, \"TOKEN\") && !strings.Contains(name, \"SECRET\") && !strings.Contains(name, \"AUTH\") && !secretNamed(rawName, match[start:end]) {\n \t\t\treturn match\n \t\t}\n-\t\treturn match[:start] + redactMark + match[len(match)-1:]\n+\t\treturn match[:start] + redactMark + match[end:]\n \t})\n \ts = redactCookies(s)\n \ts = reAuthHeader.ReplaceAllString(s, \"${1}\"+redactMark)\n@@ -276,6 +280,9 @@ func redactCookies(s string) string {\n \t\tvar end int\n \t\tif lead := s[m[2]:m[3]]; lead == \"\\\"\" || lead == \"'\" {\n \t\t\tend = strings.Index(s[m[1]:], lead)\n+\t\t\tif lead == \"\\\"\" {\n+\t\t\t\tend = closingQuote(s[m[1]:])\n+\t\t\t}\n \t\t} else {\n \t\t\tend = strings.IndexAny(s[m[1]:], \"\\r\\n\")\n \t\t}\n@@ -295,6 +302,17 @@ func redactCookies(s string) string {\n \treturn b.String()\n }\n \n+func closingQuote(s string) int {\n+\tfor i := 0; i < len(s); i++ {\n+\t\tif s[i] == '\\\\' {\n+\t\t\ti++\n+\t\t} else if s[i] == '\"' {\n+\t\t\treturn i\n+\t\t}\n+\t}\n+\treturn -1\n+}\n+\n func isNameByte(c byte) bool {\n \treturn c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-'\n }\n"
+   }
+  }
+ },
+ "wrong": [
+  {
+   "name": "header-escape",
+   "scenario": "An escaped quote does not cut a double-quoted header value",
+   "step": "Then mask-escaped-header-and-cookie-values: the logged command is exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6e9c06c..4fb3500 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -118,7 +118,7 @@ func secretNamed(name, value string) bool {\n const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"(?:\\\\.|[^\"\\\\])*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n \n var (\n-\treHeader     = regexp.MustCompile(`(?is)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:(?:\\\\.|[^\"\\\\\\r\\n])*\"|(?:\\\\.|[^\"\\\\])*\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n+\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:[^\"\\r\\n]*\"|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\"\\s:]+:(?:\\\\.|[^\"\\\\])*\"|'[^'\\s:]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n@@ -162,10 +162,7 @@ func redactSecrets(s string, envValues []string) string {\n \t\tquote := strings.IndexAny(match, \"\\\"'\")\n \t\trawName := match[quote+1 : colon]\n \t\tname := strings.ToUpper(rawName)\n-\t\tend := len(match)\n-\t\tif closingQuote(match[quote+1:]) >= 0 || match[quote] == '\\'' {\n-\t\t\tend--\n-\t\t}\n+\t\tend := len(match) - 1\n \t\tstart := colon + 1\n \t\tfor start < end && (match[start] == ' ' || match[start] == '\\t') {\n \t\t\tstart++\n"
+    }
+   }
+  },
+  {
+   "name": "cookie-escape",
+   "scenario": "An escaped quote does not cut a double-quoted cookie value",
+   "step": "Then mask-escaped-header-and-cookie-values: the logged command is exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6e9c06c..3cc71ab 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -280,9 +280,6 @@ func redactCookies(s string) string {\n \t\tvar end int\n \t\tif lead := s[m[2]:m[3]]; lead == \"\\\"\" || lead == \"'\" {\n \t\t\tend = strings.Index(s[m[1]:], lead)\n-\t\t\tif lead == \"\\\"\" {\n-\t\t\t\tend = closingQuote(s[m[1]:])\n-\t\t\t}\n \t\t} else {\n \t\t\tend = strings.IndexAny(s[m[1]:], \"\\r\\n\")\n \t\t}\n"
+    }
+   }
+  },
+  {
+   "name": "cookie-parity",
+   "scenario": "A cookie value ending in an even number of backslashes keeps its closing quote",
+   "step": "Then mask-escaped-header-and-cookie-values: the logged command is exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6e9c06c..adb801b 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -281,7 +281,13 @@ func redactCookies(s string) string {\n \t\tif lead := s[m[2]:m[3]]; lead == \"\\\"\" || lead == \"'\" {\n \t\t\tend = strings.Index(s[m[1]:], lead)\n \t\t\tif lead == \"\\\"\" {\n-\t\t\t\tend = closingQuote(s[m[1]:])\n+\t\t\t\tend = -1\n+\t\t\t\tfor i := 0; i < len(s[m[1]:]); i++ {\n+\t\t\t\t\tif s[m[1]+i] == '\"' && (i == 0 || s[m[1]+i-1] != '\\\\') {\n+\t\t\t\t\t\tend = i\n+\t\t\t\t\t\tbreak\n+\t\t\t\t\t}\n+\t\t\t\t}\n \t\t\t}\n \t\t} else {\n \t\t\tend = strings.IndexAny(s[m[1]:], \"\\r\\n\")\n"
+    }
+   }
+  },
+  {
+   "name": "header-truncated",
+   "scenario": "A truncated header value is masked through the end of the input",
+   "step": "Then mask-escaped-header-and-cookie-values: the logged command is exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6e9c06c..7aaf90c 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -118,7 +118,7 @@ func secretNamed(name, value string) bool {\n const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"(?:\\\\.|[^\"\\\\])*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n \n var (\n-\treHeader     = regexp.MustCompile(`(?is)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:(?:\\\\.|[^\"\\\\\\r\\n])*\"|(?:\\\\.|[^\"\\\\])*\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n+\treHeader     = regexp.MustCompile(`(?is)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:(?:\\\\.|[^\"\\\\\\r\\n])*\")|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\"\\s:]+:(?:\\\\.|[^\"\\\\])*\"|'[^'\\s:]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n"
+    }
+   }
+  },
+  {
+   "name": "header-closing",
+   "scenario": "A header value ending in an even number of backslashes keeps its closing quote and following text",
+   "step": "Then mask-escaped-header-and-cookie-values: the logged command is exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6e9c06c..8912342 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -173,7 +173,7 @@ func redactSecrets(s string, envValues []string) string {\n \t\tif name != \"COOKIE\" && name != \"SET-COOKIE\" && !strings.Contains(name, \"KEY\") && !strings.Contains(name, \"TOKEN\") && !strings.Contains(name, \"SECRET\") && !strings.Contains(name, \"AUTH\") && !secretNamed(rawName, match[start:end]) {\n \t\t\treturn match\n \t\t}\n-\t\treturn match[:start] + redactMark + match[end:]\n+\t\treturn match[:start] + redactMark\n \t})\n \ts = redactCookies(s)\n \ts = reAuthHeader.ReplaceAllString(s, \"${1}\"+redactMark)\n"
+    }
+   }
+  },
+  {
+   "name": "header-names",
+   "scenario": "A nonsecret Content-Type header stays unchanged",
+   "step": "Then mask-escaped-header-and-cookie-values: the logged command is exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6e9c06c..17a5402 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -170,7 +170,7 @@ func redactSecrets(s string, envValues []string) string {\n \t\tfor start < end && (match[start] == ' ' || match[start] == '\\t') {\n \t\t\tstart++\n \t\t}\n-\t\tif name != \"COOKIE\" && name != \"SET-COOKIE\" && !strings.Contains(name, \"KEY\") && !strings.Contains(name, \"TOKEN\") && !strings.Contains(name, \"SECRET\") && !strings.Contains(name, \"AUTH\") && !secretNamed(rawName, match[start:end]) {\n+\t\tif name == \"\" {\n \t\t\treturn match\n \t\t}\n \t\treturn match[:start] + redactMark + match[end:]\n"
+    }
+   }
+  },
+  {
+   "name": "cookie-truncated",
+   "scenario": "A truncated cookie value is masked through the end of the input",
+   "step": "Then mask-escaped-header-and-cookie-values: the logged command is exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "diff --git a/executor/claudecode/arguments.go b/executor/claudecode/arguments.go\nindex 6e9c06c..cf17e69 100644\n--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -282,6 +282,9 @@ func redactCookies(s string) string {\n \t\t\tend = strings.Index(s[m[1]:], lead)\n \t\t\tif lead == \"\\\"\" {\n \t\t\t\tend = closingQuote(s[m[1]:])\n+\t\t\t\tif end < 0 {\n+\t\t\t\t\tcontinue\n+\t\t\t\t}\n \t\t\t}\n \t\t} else {\n \t\t\tend = strings.IndexAny(s[m[1]:], \"\\r\\n\")\n"
+    }
+   }
+  }
+ ]
+}
