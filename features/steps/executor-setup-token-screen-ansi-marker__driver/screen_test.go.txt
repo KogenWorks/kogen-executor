@@ -1,0 +1,75 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestAcceptanceSetupTokenScreenANSI(t *testing.T) {
+	var input struct {
+		Stdout, Writes, Prompt, BeforeMarker, Token string
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("TOKEN_SCREEN_ACCEPTANCE_INPUT")), &input); err != nil {
+		t.Fatalf("got fixture error %v, want setup stdout fixture", err)
+	}
+	type partition struct {
+		name   string
+		chunks []string
+	}
+	var cases []partition
+	switch input.Writes {
+	case "single":
+		cases = append(cases, partition{"single write", []string{input.Stdout}})
+	case "split":
+		var bytes []string
+		for i := 0; i < len(input.Stdout); i++ {
+			bytes = append(bytes, input.Stdout[i:i+1])
+		}
+		cases = append(cases, partition{"one byte at a time", bytes})
+		for i := 1; i < len(input.Stdout); i++ {
+			cases = append(cases, partition{fmt.Sprintf("split at byte %d", i), []string{input.Stdout[:i], input.Stdout[i:]}})
+		}
+	default:
+		t.Fatalf("got write mode %q, want single or split", input.Writes)
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			var captured limitedBuffer
+			var mu sync.Mutex
+			screen := &tokenScreen{mu: &mu, out: &out, captured: &captured}
+			written := 0
+			var unexpectedOutput, delayedPrompt bool
+			for i, chunk := range tc.chunks {
+				if n, err := screen.Write([]byte(chunk)); n != len(chunk) || err != nil {
+					t.Errorf("write %d: got (%d, %v), want (%d, nil)", i+1, n, err, len(chunk))
+				}
+				written += len(chunk)
+				got := out.String()
+				if !unexpectedOutput && !strings.HasPrefix(input.BeforeMarker, got) {
+					t.Errorf("write %d: got %q on terminal, want only bytes before marker (prefix of %q)", i+1, got, input.BeforeMarker)
+					unexpectedOutput = true
+				}
+				if !delayedPrompt && written >= len(input.Prompt) && !strings.HasPrefix(got, input.Prompt) {
+					t.Errorf("write %d: got %q before flush, want prompt prefix %q", i+1, got, input.Prompt)
+					delayedPrompt = true
+				}
+			}
+			screen.flush()
+			if got := out.String(); input.Token == "" {
+				if got != input.BeforeMarker {
+					t.Errorf("got %q after flush, want full stdout %q", got, input.BeforeMarker)
+				}
+			} else if !strings.HasPrefix(got, input.Prompt) || !strings.HasPrefix(input.BeforeMarker, got) {
+				t.Errorf("got %q after flush, want prompt %q and no success screen", got, input.Prompt)
+			}
+			if got := parseSetupToken(captured.String()); got != input.Token {
+				t.Errorf("got parsed token %q, want %q", got, input.Token)
+			}
+		})
+	}
+}
