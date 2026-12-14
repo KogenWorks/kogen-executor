@@ -10,11 +10,24 @@ import (
 	"testing"
 
 	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-loop/sys"
 )
 
 func TestStream(t *testing.T) {
 	const result = `{"event":"result","result":{"status":"SUCCESS","structured_output":{"summary":"ok"}}}`
 	const step = `{"event":"step_update","result":{"status":"SUCCESS","structured_output":{"summary":"ignore"}}}`
+	for _, tc := range []struct{ name, stream string }{
+		{"compact_null", `{"event":"result","result":null}`},
+		{"padded_null", `{"event":"result","result":   null   }`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := finalResult(strings.NewReader(tc.stream), nil)
+			e, ok := sys.AsError(err)
+			if result != nil || !ok || e.Reason != executor.ReasonProtocol {
+				t.Fatalf("got result %s, error %v; want nil result and protocol error", result, err)
+			}
+		})
+	}
 	for _, bad := range []string{"", step, result + step, result + result, "garbage", result + "!", `{"event":"result"}`} {
 		if _, err := finalResult(strings.NewReader(bad), nil); err == nil {
 			t.Fatalf("accepted %q", bad)

@@ -1,0 +1,35 @@
+package antigravity
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/KogenAI/kogen-loop/sys"
+)
+
+func TestAntigravityTerminalResultAcceptance(t *testing.T) {
+	var cases []struct{ Name, Stream, Result, Reason string }
+	if err := json.Unmarshal([]byte(os.Getenv("AGY_TERMINAL_RESULT_CASES")), &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("got %d cases and fixture error %v, want nonempty cases and no fixture error", len(cases), err)
+	}
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			result, err := finalResult(strings.NewReader(tc.Stream), nil)
+			if tc.Reason != "" {
+				var failure *sys.Error
+				if result != nil || !errors.As(err, &failure) || failure.Reason != tc.Reason {
+					t.Fatalf("got result %q and error %#v, want nil result and reason %q", result, err, tc.Reason)
+				}
+				return
+			}
+			var got, want any
+			if err != nil || json.Unmarshal(result, &got) != nil || json.Unmarshal([]byte(tc.Result), &want) != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("got result %q and error %v, want result %s and no error", result, err, tc.Result)
+			}
+		})
+	}
+}

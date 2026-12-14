@@ -62,7 +62,7 @@ func finalResult(src io.Reader, emit executor.Sink) (json.RawMessage, error) {
 		}
 		if e.Event == "result" {
 			result = e.Result
-			if len(result) == 0 {
+			if len(result) == 0 || bytes.Equal(bytes.TrimSpace(result), []byte("null")) {
 				return nil, executor.Fail(executor.ReasonProtocol, "empty agy result")
 			}
 		}
