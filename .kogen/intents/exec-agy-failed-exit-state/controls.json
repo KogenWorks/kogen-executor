@@ -1,0 +1,84 @@
+{
+  "correct": {
+    "files": {
+      "executor/antigravity/antigravity.go": {
+        "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -131,7 +131,8 @@\n \t}\n \tdata := bytes.TrimSpace(out.Bytes())\n \tif stream && streamErr == nil {\n-\t\tr, err := s.submission(final)\n+\t\tcandidate := *s\n+\t\tr, err := candidate.submission(final)\n \t\tif waitErr != nil {\n \t\t\terr = executor.Fail(executor.ReasonFailed, \"agy exited unsuccessfully: \"+waitErr.Error())\n \t\t}\n@@ -141,6 +142,7 @@\n \t\t\t}\n \t\t\treturn executor.RoundResult{Usage: r.Usage, Handle: s.handle}, err\n \t\t}\n+\t\ts.conversation, s.totals = candidate.conversation, candidate.totals\n \t\treturn r, nil\n \t}\n \tif waitErr != nil {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "commit_failed_conversation",
+      "scenario": "A first failed exit cannot create a checkpoint",
+      "step": "And exec-agy-failed-exit-state: the conversation is \"\"",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -134,6 +134,7 @@\n \t\tcandidate := *s\n \t\tr, err := candidate.submission(final)\n \t\tif waitErr != nil {\n+\t\t\ts.conversation = candidate.conversation\n \t\t\terr = executor.Fail(executor.ReasonFailed, \"agy exited unsuccessfully: \"+waitErr.Error())\n \t\t}\n \t\tif err != nil {\n"
+        }
+      }
+    },
+    {
+      "name": "commit_failed_totals",
+      "scenario": "A first failed exit cannot create a checkpoint",
+      "step": "And exec-agy-failed-exit-state: the totals are:",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -134,6 +134,7 @@\n \t\tcandidate := *s\n \t\tr, err := candidate.submission(final)\n \t\tif waitErr != nil {\n+\t\t\ts.totals = candidate.totals\n \t\t\terr = executor.Fail(executor.ReasonFailed, \"agy exited unsuccessfully: \"+waitErr.Error())\n \t\t}\n \t\tif err != nil {\n"
+        }
+      }
+    },
+    {
+      "name": "checkpoint_uses_failed_conversation",
+      "scenario": "A first failed exit cannot create a checkpoint",
+      "step": "And exec-agy-failed-exit-state: QuestionCheckpoint fails without checkpoint data",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -19,6 +19,7 @@\n \tadapter\n \temit         executor.Sink\n \tconversation string\n+\tfailedConversation string\n \ttotals       counters\n \ttask         executor.Task\n \thandle       executor.Handle\n@@ -134,6 +135,7 @@\n \t\tcandidate := *s\n \t\tr, err := candidate.submission(final)\n \t\tif waitErr != nil {\n+\t\t\ts.failedConversation = candidate.conversation\n \t\t\terr = executor.Fail(executor.ReasonFailed, \"agy exited unsuccessfully: \"+waitErr.Error())\n \t\t}\n \t\tif err != nil {\n"
+        },
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -49,7 +49,11 @@\n }\n \n func (s *session) QuestionCheckpoint() (json.RawMessage, error) {\n-\tq := questionCheckpoint{bindQuestion(s.task), s.handle, s.conversation, &s.totals}\n+\tconversation := s.conversation\n+\tif conversation == \"\" {\n+\t\tconversation = s.failedConversation\n+\t}\n+\tq := questionCheckpoint{bindQuestion(s.task), s.handle, conversation, &s.totals}\n \tif !q.valid(s.task) {\n \t\treturn nil, executor.Fail(executor.ReasonProtocol, \"no valid agy Shape question checkpoint\")\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "discard_failed_usage",
+      "scenario": "A first failed exit cannot create a checkpoint",
+      "step": "And exec-agy-failed-exit-state: the failure reports this usage:",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -134,6 +134,7 @@\n \t\tcandidate := *s\n \t\tr, err := candidate.submission(final)\n \t\tif waitErr != nil {\n+\t\t\tr.Usage = executor.Usage{}\n \t\t\terr = executor.Fail(executor.ReasonFailed, \"agy exited unsuccessfully: \"+waitErr.Error())\n \t\t}\n \t\tif err != nil {\n"
+        }
+      }
+    },
+    {
+      "name": "suppress_failed_event",
+      "scenario": "A first failed exit cannot create a checkpoint",
+      "step": "And exec-agy-failed-exit-state: exactly one executor_round_failed event carries the reported usage",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -137,7 +137,7 @@\n \t\t\terr = executor.Fail(executor.ReasonFailed, \"agy exited unsuccessfully: \"+waitErr.Error())\n \t\t}\n \t\tif err != nil {\n-\t\t\tif s.emit != nil {\n+\t\t\tif s.emit != nil && waitErr == nil {\n \t\t\t\ts.emit(map[string]any{\"event\": \"executor_round_failed\", \"role\": s.task.Role, \"executor\": executor.Antigravity, \"usage\": r.Usage, \"session_id\": s.handle.SessionID})\n \t\t\t}\n \t\t\treturn executor.RoundResult{Usage: r.Usage, Handle: s.handle}, err\n"
+        }
+      }
+    },
+    {
+      "name": "clear_prior_conversation",
+      "scenario": "A later failed exit preserves the last successful baseline",
+      "step": "And exec-agy-failed-exit-state: the conversation is \"saved-id\"",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -134,6 +134,7 @@\n \t\tcandidate := *s\n \t\tr, err := candidate.submission(final)\n \t\tif waitErr != nil {\n+\t\t\ts.conversation = \"\"\n \t\t\terr = executor.Fail(executor.ReasonFailed, \"agy exited unsuccessfully: \"+waitErr.Error())\n \t\t}\n \t\tif err != nil {\n"
+        }
+      }
+    },
+    {
+      "name": "report_cumulative_usage",
+      "scenario": "A later failed exit preserves the last successful baseline",
+      "step": "And exec-agy-failed-exit-state: the failure reports this usage:",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -134,6 +134,10 @@\n \t\tcandidate := *s\n \t\tr, err := candidate.submission(final)\n \t\tif waitErr != nil {\n+\t\t\tr.Usage.Input = candidate.totals.Input\n+\t\t\tr.Usage.Output = candidate.totals.Output\n+\t\t\tr.Usage.Cached = candidate.totals.Cached\n+\t\t\tr.Usage.Reasoning = candidate.totals.Reasoning\n \t\t\terr = executor.Fail(executor.ReasonFailed, \"agy exited unsuccessfully: \"+waitErr.Error())\n \t\t}\n \t\tif err != nil {\n"
+        }
+      }
+    }
+  ]
+}

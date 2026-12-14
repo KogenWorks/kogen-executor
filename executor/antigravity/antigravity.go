@@ -131,9 +131,12 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	}
 	data := bytes.TrimSpace(out.Bytes())
 	if stream && streamErr == nil {
-		r, err := s.submission(final)
+		candidate := *s
+		r, err := candidate.submission(final)
 		if waitErr != nil {
 			err = executor.Fail(executor.ReasonFailed, "agy exited unsuccessfully: "+waitErr.Error())
+		} else {
+			s.conversation, s.totals = candidate.conversation, candidate.totals
 		}
 		if err != nil {
 			if s.emit != nil {
