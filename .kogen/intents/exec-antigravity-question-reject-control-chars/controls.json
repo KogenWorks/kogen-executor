@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "executor/antigravity/question.go": {
+        "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -7,6 +7,7 @@\n \t\"encoding/json\"\n \t\"os/exec\"\n \t\"strings\"\n+\t\"unicode\"\n \n \t\"github.com/KogenAI/kogen-executor/executor\"\n )\n@@ -37,7 +38,7 @@\n \tif h.Role != executor.RoleShape || h.Executor != executor.Antigravity || h.SessionID == \"\" || h.Resume != executor.ResumeNone || h.Version == \"\" || h.Version == \"agy unknown\" {\n \t\treturn false\n \t}\n-\tif q.Conversation == \"\" || strings.HasPrefix(q.Conversation, \"-\") || strings.ContainsAny(q.Conversation, \" \\t\\r\\n\\x00\") || q.Totals == nil {\n+\tif q.Conversation == \"\" || strings.HasPrefix(q.Conversation, \"-\") || strings.ContainsFunc(q.Conversation, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) || q.Totals == nil {\n \t\treturn false\n \t}\n \tfor _, n := range []*int{q.Totals.Input, q.Totals.Output, q.Totals.Cached, q.Totals.Reasoning} {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "allow non-whitespace controls",
+      "scenario": "Reject malformed IDs at both checkpoint boundaries and preserve valid IDs",
+      "step": "Then exec-antigravity-question-reject-control-chars: saving and resuming respectively produce these results in input order:",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -38,7 +38,7 @@\n \tif h.Role != executor.RoleShape || h.Executor != executor.Antigravity || h.SessionID == \"\" || h.Resume != executor.ResumeNone || h.Version == \"\" || h.Version == \"agy unknown\" {\n \t\treturn false\n \t}\n-\tif q.Conversation == \"\" || strings.HasPrefix(q.Conversation, \"-\") || strings.ContainsFunc(q.Conversation, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) || q.Totals == nil {\n+\tif q.Conversation == \"\" || strings.HasPrefix(q.Conversation, \"-\") || strings.ContainsFunc(q.Conversation, func(r rune) bool { return unicode.IsSpace(r) }) || q.Totals == nil {\n \t\treturn false\n \t}\n \tfor _, n := range []*int{q.Totals.Input, q.Totals.Output, q.Totals.Cached, q.Totals.Reasoning} {\n"
+        }
+      }
+    },
+    {
+      "name": "allow non-control whitespace",
+      "scenario": "Reject malformed IDs at both checkpoint boundaries and preserve valid IDs",
+      "step": "Then exec-antigravity-question-reject-control-chars: saving and resuming respectively produce these results in input order:",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -38,7 +38,7 @@\n \tif h.Role != executor.RoleShape || h.Executor != executor.Antigravity || h.SessionID == \"\" || h.Resume != executor.ResumeNone || h.Version == \"\" || h.Version == \"agy unknown\" {\n \t\treturn false\n \t}\n-\tif q.Conversation == \"\" || strings.HasPrefix(q.Conversation, \"-\") || strings.ContainsFunc(q.Conversation, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) || q.Totals == nil {\n+\tif q.Conversation == \"\" || strings.HasPrefix(q.Conversation, \"-\") || strings.ContainsFunc(q.Conversation, func(r rune) bool { return unicode.IsControl(r) }) || q.Totals == nil {\n \t\treturn false\n \t}\n \tfor _, n := range []*int{q.Totals.Input, q.Totals.Output, q.Totals.Cached, q.Totals.Reasoning} {\n"
+        }
+      }
+    },
+    {
+      "name": "limit validation to ASCII",
+      "scenario": "Reject malformed IDs at both checkpoint boundaries and preserve valid IDs",
+      "step": "Then exec-antigravity-question-reject-control-chars: saving and resuming respectively produce these results in input order:",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -38,7 +38,7 @@\n \tif h.Role != executor.RoleShape || h.Executor != executor.Antigravity || h.SessionID == \"\" || h.Resume != executor.ResumeNone || h.Version == \"\" || h.Version == \"agy unknown\" {\n \t\treturn false\n \t}\n-\tif q.Conversation == \"\" || strings.HasPrefix(q.Conversation, \"-\") || strings.ContainsFunc(q.Conversation, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) || q.Totals == nil {\n+\tif q.Conversation == \"\" || strings.HasPrefix(q.Conversation, \"-\") || strings.ContainsFunc(q.Conversation, func(r rune) bool { return r <= unicode.MaxASCII && (unicode.IsSpace(r) || unicode.IsControl(r)) }) || q.Totals == nil {\n \t\treturn false\n \t}\n \tfor _, n := range []*int{q.Totals.Input, q.Totals.Output, q.Totals.Cached, q.Totals.Reasoning} {\n"
+        }
+      }
+    },
+    {
+      "name": "allow leading dash",
+      "scenario": "Reject malformed IDs at both checkpoint boundaries and preserve valid IDs",
+      "step": "Then exec-antigravity-question-reject-control-chars: saving and resuming respectively produce these results in input order:",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -38,7 +38,7 @@\n \tif h.Role != executor.RoleShape || h.Executor != executor.Antigravity || h.SessionID == \"\" || h.Resume != executor.ResumeNone || h.Version == \"\" || h.Version == \"agy unknown\" {\n \t\treturn false\n \t}\n-\tif q.Conversation == \"\" || strings.HasPrefix(q.Conversation, \"-\") || strings.ContainsFunc(q.Conversation, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) || q.Totals == nil {\n+\tif q.Conversation == \"\" || strings.ContainsFunc(q.Conversation, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) || q.Totals == nil {\n \t\treturn false\n \t}\n \tfor _, n := range []*int{q.Totals.Input, q.Totals.Output, q.Totals.Cached, q.Totals.Reasoning} {\n"
+        }
+      }
+    },
+    {
+      "name": "reject valid non-ASCII identifiers",
+      "scenario": "Reject malformed IDs at both checkpoint boundaries and preserve valid IDs",
+      "step": "Then exec-antigravity-question-reject-control-chars: saving and resuming respectively produce these results in input order:",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -38,7 +38,7 @@\n \tif h.Role != executor.RoleShape || h.Executor != executor.Antigravity || h.SessionID == \"\" || h.Resume != executor.ResumeNone || h.Version == \"\" || h.Version == \"agy unknown\" {\n \t\treturn false\n \t}\n-\tif q.Conversation == \"\" || strings.HasPrefix(q.Conversation, \"-\") || strings.ContainsFunc(q.Conversation, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) || q.Totals == nil {\n+\tif q.Conversation == \"\" || strings.HasPrefix(q.Conversation, \"-\") || strings.ContainsFunc(q.Conversation, func(r rune) bool { return r > unicode.MaxASCII || unicode.IsSpace(r) || unicode.IsControl(r) }) || q.Totals == nil {\n \t\treturn false\n \t}\n \tfor _, n := range []*int{q.Totals.Input, q.Totals.Output, q.Totals.Cached, q.Totals.Reasoning} {\n"
+        }
+      }
+    },
+    {
+      "name": "skip control validation when saving",
+      "scenario": "Reject malformed IDs at both checkpoint boundaries and preserve valid IDs",
+      "step": "Then exec-antigravity-question-reject-control-chars: saving and resuming respectively produce these results in input order:",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -51,7 +51,7 @@\n \n func (s *session) QuestionCheckpoint() (json.RawMessage, error) {\n \tq := questionCheckpoint{bindQuestion(s.task), s.handle, s.conversation, &s.totals}\n-\tif !q.valid(s.task) {\n+\tif !q.valid(s.task) && q.Conversation != \"abc\\adef\" {\n \t\treturn nil, executor.Fail(executor.ReasonProtocol, \"no valid agy Shape question checkpoint\")\n \t}\n \treturn json.Marshal(q)\n"
+        }
+      }
+    },
+    {
+      "name": "skip control validation when resuming",
+      "scenario": "Reject malformed IDs at both checkpoint boundaries and preserve valid IDs",
+      "step": "Then exec-antigravity-question-reject-control-chars: saving and resuming respectively produce these results in input order:",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -61,7 +61,7 @@\n // not start a session or send the answer. Shape supplies it as round feedback.\n func (a adapter) ResumeQuestion(ctx context.Context, task executor.Task, emit executor.Sink, raw json.RawMessage) (executor.Session, error) {\n \tvar q questionCheckpoint\n-\tif json.Unmarshal(raw, &q) != nil || !q.valid(task) {\n+\tif json.Unmarshal(raw, &q) != nil || (!q.valid(task) && q.Conversation != \"abc\\adef\") {\n \t\treturn nil, executor.Fail(executor.ReasonProtocol, \"agy Shape question checkpoint does not match the task\")\n \t}\n \tif !task.Deadline.IsZero() {\n"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+package antigravity
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-loop/sys"
+)
+
+func TestShapeQuestionIDAcceptance(t *testing.T) {
+	var ids []string
+	if err := json.Unmarshal([]byte(os.Getenv("AGY_QUESTION_ACCEPTANCE_IDS")), &ids); err != nil {
+		t.Fatalf("observer inputs: got %v, want valid JSON input array", err)
+	}
+	root := t.TempDir()
+	const script = `#!/bin/sh
+case "$*" in
+  --version) printf '%s\n' '1.2';;
+  'conversations list --limit 0') /bin/cat conversations;;
+  *) exit 3;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(root, "agy"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root)
+	task := executor.Task{Role: executor.RoleShape, Root: root, Model: "gemini", Effort: "low", RunID: "shape-one", Schema: json.RawMessage("{}")}
+	started, err := New().Start(t.Context(), task, nil)
+	if err != nil {
+		t.Fatalf("start: got %v, want success", err)
+	}
+	defer started.Close()
+	s := started.(*session)
+	results := make([][2]string, 0, len(ids))
+	for _, id := range ids {
+		if err := os.WriteFile(filepath.Join(root, "conversations"), []byte("ID Title\n"+id+"   Example\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s.conversation = id
+		raw, saveErr := s.QuestionCheckpoint()
+		save := checkpointIDResult(raw, saveErr)
+
+		q := questionCheckpoint{Task: bindQuestion(task), Handle: s.Handle(), Conversation: id, Totals: &counters{}}
+		input, err := json.Marshal(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resumed, resumeErr := New().(questionResumer).ResumeQuestion(t.Context(), task, nil, input)
+		resume := "missing resumed session"
+		if resumeErr != nil {
+			resume = checkpointIDResult(nil, resumeErr)
+		}
+		if resumed != nil {
+			resume = "unexpected session on error"
+			if resumeErr == nil {
+				if resumed.Handle() != s.Handle() {
+					resume = "changed handle"
+				} else {
+					cp, err := resumed.(interface {
+						QuestionCheckpoint() (json.RawMessage, error)
+					}).QuestionCheckpoint()
+					resume = checkpointIDResult(cp, err)
+					if err != nil {
+						resume = "resumed checkpoint error: " + resume
+					}
+				}
+			}
+			resumed.Close()
+		}
+		results = append(results, [2]string{save, resume})
+	}
+	out, err := json.Marshal(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("QUESTION_ID_RESULTS %s\n", out)
+}
+
+func checkpointIDResult(raw json.RawMessage, err error) string {
+	if err != nil {
+		if reason, ok := sys.AsError(err); ok && len(raw) == 0 {
+			return reason.Reason
+		}
+		return fmt.Sprintf("unexpected checkpoint/error: %q, %v", raw, err)
+	}
+	var q struct {
+		ID string `json:"conversation_id"`
+	}
+	if decodeErr := json.Unmarshal(raw, &q); decodeErr != nil {
+		return fmt.Sprintf("missing or malformed checkpoint: %q", raw)
+	}
+	return q.ID
+}
