@@ -1,0 +1,13 @@
+{
+  "None": false,
+  "Path": ".kogen/models/exec-setup-token-nf-escapes/model.qnt",
+  "Invariants": [
+    "EscapeWaitsForFinal",
+    "TerminalKeepsSuccessPrivate",
+    "MarkerCutsAtCompletion",
+    "CaptureKeepsEveryByte"
+  ],
+  "Seed": "1",
+  "Samples": "100",
+  "Steps": "10"
+}

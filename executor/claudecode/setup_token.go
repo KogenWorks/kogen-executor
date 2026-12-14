@@ -144,7 +144,9 @@ func (s *tokenScreen) Write(p []byte) (int, error) {
 					continue
 				}
 			} else if data[j] >= ' ' && data[j] <= '/' {
-				j++
+				for j < len(data) && data[j] >= ' ' && data[j] <= '/' {
+					j++
+				}
 				if j == len(data) {
 					end = i
 					break
@@ -189,7 +191,7 @@ func (s *tokenScreen) flush() {
 	s.held = nil
 }
 
-var terminalEscapes = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)|\x1b[ -/][0-~]|\x1b[0-Z\\\\^-~]")
+var terminalEscapes = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)|\x1b[ -/]+[0-~]|\x1b[0-Z\\\\^-~]")
 var tokenRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // parseSetupToken is the token on the success screen in the runtime's standard output: the

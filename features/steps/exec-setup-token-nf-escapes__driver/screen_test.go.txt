@@ -1,0 +1,48 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestAcceptanceSetupTokenNF(t *testing.T) {
+	const label = "TestAcceptanceSetupTokenNF in ./executor/claudecode"
+	var fixtures []struct {
+		Writes, OutAfterWrites []string
+		OutAfterFlush, Token   string
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("SETUP_TOKEN_NF_FIXTURES")), &fixtures); err != nil {
+		t.Fatalf("%s: got fixture error %v, want valid JSON", label, err)
+	}
+	if len(fixtures) == 0 {
+		t.Fatalf("%s: got no fixtures, want at least one", label)
+	}
+	for i, fixture := range fixtures {
+		t.Run(strconv.Itoa(i+1), func(t *testing.T) {
+			if len(fixture.Writes) == 0 || len(fixture.Writes) != len(fixture.OutAfterWrites) || fixture.Token == "" {
+				t.Fatalf("%s: got incomplete fixture, want writes with corresponding terminal output and a token", label)
+			}
+			var out strings.Builder
+			var capture limitedBuffer
+			var mu sync.Mutex
+			screen := &tokenScreen{mu: &mu, out: &out, captured: &capture}
+			for j, chunk := range fixture.Writes {
+				screen.Write([]byte(chunk))
+				if got, want := out.String(), fixture.OutAfterWrites[j]; got != want {
+					t.Errorf("%s: after write %d got terminal output %q, want %q", label, j+1, got, want)
+				}
+			}
+			screen.flush()
+			if got := out.String(); got != fixture.OutAfterFlush {
+				t.Errorf("%s: after flush got terminal output %q, want %q", label, got, fixture.OutAfterFlush)
+			}
+			if got := parseSetupToken(capture.String()); got != fixture.Token {
+				t.Errorf("%s: got parsed token %q, want %q", label, got, fixture.Token)
+			}
+		})
+	}
+}
