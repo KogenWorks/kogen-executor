@@ -6,6 +6,14 @@ func TestRedactBasicAuth(t *testing.T) {
 	cases := []struct {
 		name, input, want string
 	}{
+		{"attached unquoted", `curl -uadmin:supersecret123`, `curl -uadmin:[redacted]`},
+		{"attached double quoted", `curl -u"admin:supersecret123"`, `curl -u"admin:[redacted]"`},
+		{"attached single quoted", `curl -u'user:secret' https://example.com`, `curl -u'user:[redacted]' https://example.com`},
+		{"attached unquoted with surrounding text", `curl -uuser:secret https://example.com`, `curl -uuser:[redacted] https://example.com`},
+		{"attached empty username", `curl -u:secret h`, `curl -u:[redacted] h`},
+		{"attached empty password", `curl -uuser: h`, `curl -uuser:[redacted] h`},
+		{"bare short", `curl -u`, `curl -u`},
+		{"prefixed short", `tool -url`, `tool -url`},
 		{"short unquoted", `-u :secret`, `-u :[redacted]`},
 		{"long unquoted", `--user :secret`, `--user :[redacted]`},
 		{"equals unquoted", `--user=:secret`, `--user=:[redacted]`},

@@ -4,6 +4,13 @@ import "testing"
 
 func TestProxyBasicAuthRedaction(t *testing.T) {
 	cases := []struct{ name, input, want string }{
+		{"attached unquoted", `curl -Uproxy:proxysecret456`, `curl -Uproxy:[redacted]`},
+		{"attached single quoted", `curl -U'proxy:proxysecret456'`, `curl -U'proxy:[redacted]'`},
+		{"attached double quoted", `curl -U"user:secret" https://example.com`, `curl -U"user:[redacted]" https://example.com`},
+		{"attached empty username", `curl -U:secret h`, `curl -U:[redacted] h`},
+		{"attached empty password", `curl -Uuser: h`, `curl -Uuser:[redacted] h`},
+		{"bare short", `curl -U`, `curl -U`},
+		{"prefixed short", `tool -UTF8`, `tool -UTF8`},
 		{"empty username", `curl -U :secret h`, `curl -U :[redacted] h`},
 		{"empty password", `curl -U user: h`, `curl -U user:[redacted] h`},
 		{"empty quoted username", `curl --proxy-user=":secret" h`, `curl --proxy-user=":[redacted]" h`},
