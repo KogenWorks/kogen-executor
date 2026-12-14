@@ -1,0 +1,64 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/arguments.go": {
+        "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -123,7 +123,7 @@\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_.-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n-\treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n+\treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+      },
+      "executor/claudecode/proxy_auth_test.go": {
+        "patch": "--- a/executor/claudecode/proxy_auth_test.go\n+++ b/executor/claudecode/proxy_auth_test.go\n@@ -17,7 +17,9 @@\n \t\t{\"long equals single\", `curl --proxy-user='proxy user:proxy pass' https://example.com`, `curl --proxy-user='proxy user:[redacted]' https://example.com`},\n \t\t{\"short equals double\", `curl -U=\"proxy user:proxy pass\" https://example.com`, `curl -U=\"proxy user:[redacted]\" https://example.com`},\n \t\t{\"escaped double\", `curl -U \"proxy \\\"user:proxy \\\"pass tail\" https://example.com`, `curl -U \"proxy \\\"user:[redacted]\" https://example.com`},\n-\t\t{\"escaped single\", `curl --proxy-user='proxy \\'user:proxy \\'pass tail' https://example.com`, `curl --proxy-user='proxy \\'user:[redacted]' https://example.com`},\n+\t\t{\"short trailing backslash\", `curl -U 'user:pass\\' https://example.com -d 'hello'`, `curl -U 'user:[redacted]' https://example.com -d 'hello'`},\n+\t\t{\"long trailing backslash\", `curl --proxy-user 'user:pass\\' https://example.com -d 'hello'`, `curl --proxy-user 'user:[redacted]' https://example.com -d 'hello'`},\n+\t\t{\"long equals trailing backslash\", `curl --proxy-user='user:pass\\' https://example.com -d 'hello'`, `curl --proxy-user='user:[redacted]' https://example.com -d 'hello'`},\n \t}\n \tfor _, tc := range cases {\n \t\tt.Run(tc.name, func(t *testing.T) {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "short single quotes still escape the delimiter",
+      "scenario": "Redact only the proxy password",
+      "step": "Then exec-proxy-auth-single-quote: the proxy commands redact to the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -123,7 +123,7 @@\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_.-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n-\treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n+\treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|[^\\s:'\"]*:[^\\s'\";&|()<>]*)|-U(?:\\s+|=)'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|--proxy-user\\s+'[^':]*:[^']*'|--proxy-user='[^':]*:[^']*')`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+        }
+      }
+    },
+    {
+      "name": "long with space single quotes still escape the delimiter",
+      "scenario": "Redact only the proxy password",
+      "step": "Then exec-proxy-auth-single-quote: the proxy commands redact to the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -123,7 +123,7 @@\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_.-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n-\treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n+\treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|[^\\s:'\"]*:[^\\s'\";&|()<>]*)|-U(?:\\s+|=)'[^':]*:[^']*'|--proxy-user\\s+'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|--proxy-user='[^':]*:[^']*')`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+        }
+      }
+    },
+    {
+      "name": "long with equals single quotes still escape the delimiter",
+      "scenario": "Redact only the proxy password",
+      "step": "Then exec-proxy-auth-single-quote: the proxy commands redact to the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -123,7 +123,7 @@\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_.-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n-\treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n+\treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|[^\\s:'\"]*:[^\\s'\";&|()<>]*)|-U(?:\\s+|=)'[^':]*:[^']*'|--proxy-user\\s+'[^':]*:[^']*'|--proxy-user='(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*')`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+        }
+      }
+    },
+    {
+      "name": "double quote redaction stops at escaped quote",
+      "scenario": "Redact only the proxy password",
+      "step": "Then exec-proxy-auth-single-quote: the proxy commands redact to the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -123,7 +123,7 @@\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_.-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n-\treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n+\treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"[^\":]*:[^\"]*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+        }
+      }
+    },
+    {
+      "name": "unquoted proxy password is not redacted",
+      "scenario": "Redact only the proxy password",
+      "step": "Then exec-proxy-auth-single-quote: the proxy commands redact to the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -123,7 +123,7 @@\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_.-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n-\treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n+\treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*')`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+        }
+      }
+    }
+  ]
+}

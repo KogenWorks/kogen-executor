@@ -17,7 +17,9 @@ func TestProxyBasicAuthRedaction(t *testing.T) {
 		{"long equals single", `curl --proxy-user='proxy user:proxy pass' https://example.com`, `curl --proxy-user='proxy user:[redacted]' https://example.com`},
 		{"short equals double", `curl -U="proxy user:proxy pass" https://example.com`, `curl -U="proxy user:[redacted]" https://example.com`},
 		{"escaped double", `curl -U "proxy \"user:proxy \"pass tail" https://example.com`, `curl -U "proxy \"user:[redacted]" https://example.com`},
-		{"escaped single", `curl --proxy-user='proxy \'user:proxy \'pass tail' https://example.com`, `curl --proxy-user='proxy \'user:[redacted]' https://example.com`},
+		{"single trailing backslash short", `curl -U 'user:pass\' https://example.com -d 'hello'`, `curl -U 'user:[redacted]' https://example.com -d 'hello'`},
+		{"single trailing backslash long", `curl --proxy-user 'user:pass\' https://example.com -d 'hello'`, `curl --proxy-user 'user:[redacted]' https://example.com -d 'hello'`},
+		{"single trailing backslash long equals", `curl --proxy-user='user:pass\' https://example.com -d 'hello'`, `curl --proxy-user='user:[redacted]' https://example.com -d 'hello'`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
