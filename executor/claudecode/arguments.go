@@ -123,6 +123,7 @@ var (
 	reHeader     = regexp.MustCompile(`(?i)(?:^|\s)(?:-H\s+|--header(?:\s+|=))(?:"[A-Za-z0-9_-]+:(?:\\[\s\S]|[^"\\])*(?:(")|\\?\z)|'[A-Za-z0-9_-]+:[^'\r\n]*')`)
 	rePair       = regexp.MustCompile(`(?i)(["']?[A-Za-z0-9_-]+["']?)(\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[redacted\][^\s,;}\]"']*|[^\s,;}\]"']+)`)
 	reBasicAuth  = regexp.MustCompile(`(^|\s)(?:-u\s+|--user(?:\s+|=))(?:"[^":]+:(?:\\.|[^"\\])*"|'[^':]+:[^']*'|[^\s:'"]+:[^\s'";&|()<>]+)`)
+	reProxyAuth  = regexp.MustCompile(`(^|\s)(?:-U|--proxy-user)(?:\s+|=)(?:"(?:\\[^:]|\\|[^"\\:])*:(?:\\.|[^"\\])*"|'(?:\\[^:]|\\|[^'\\:])*:(?:\\.|[^'\\])*'|[^\s:'"]*:[^\s'";&|()<>]*)`)
 	rePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\z)`)
 	reURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]*:)[^\s/@]+(@)`)
 	reAuthHeader = regexp.MustCompile(`(?i)(Authorization:\s*` + authScheme + `\s+)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s'"]+)`)
@@ -179,15 +180,17 @@ func redactSecrets(s string, envValues []string) string {
 	})
 	s = redactCookies(s)
 	s = reAuthHeader.ReplaceAllString(s, "${1}"+redactMark)
-	s = replaceMatches(reBasicAuth, s, func(s string, m []int) string {
-		match := s[m[0]:m[1]]
-		colon := strings.IndexByte(match, ':')
-		suffix := ""
-		if match[len(match)-1] == '\'' || match[len(match)-1] == '"' {
-			suffix = match[len(match)-1:]
-		}
-		return match[:colon+1] + redactMark + suffix
-	})
+	for _, re := range []*regexp.Regexp{reBasicAuth, reProxyAuth} {
+		s = replaceMatches(re, s, func(s string, m []int) string {
+			match := s[m[0]:m[1]]
+			colon := strings.IndexByte(match, ':')
+			suffix := ""
+			if match[len(match)-1] == '\'' || match[len(match)-1] == '"' {
+				suffix = match[len(match)-1:]
+			}
+			return match[:colon+1] + redactMark + suffix
+		})
+	}
 	s = replaceMatches(rePair, s, func(s string, m []int) string {
 		name := strings.Trim(s[m[2]:m[3]], "\"'")
 		value := s[m[6]:m[7]]
