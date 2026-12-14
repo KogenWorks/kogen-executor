@@ -44,6 +44,8 @@ func TestParseSetupToken(t *testing.T) {
 		{"wrapped with charset", "Your OAuth token:\n\n\x1b(Bsk-ant-\x1b(Boat01-\nSECRET_\x1b(BTOKEN_VALUE\x1b(B\n\nStore this token securely\n", "sk-ant-oat01-SECRET_TOKEN_VALUE"},
 		{"short escapes", "Signed in.\nYour\x1b7 OAuth token\x1b8:\n\x1b7sk-ant-oat01-secret123\x1b8\nStore this token securely\n", "sk-ant-oat01-secret123"},
 		{"short boundaries wrapped", "Yo\x1b[31mur\x1b0 OAuth\x1b]0;title\x07 token\x1b~:\n\x1b0sk-ant-\x1b1oat01-\nsec\x1b}ret123\x1b~\nStore this token securely\n", "sk-ant-oat01-secret123"},
+		{"APC regression", "Your OAuth token (valid for 1 year):\n\nsk-ant-\x1b_apc=1\x1b\\oat01-SECRET12345\n", "sk-ant-oat01-SECRET12345"},
+		{"DCS token", "Your OAuth token:\n\nsk-ant-\x1bPpayload=1\x1b\\oat01-SECRET12345\n", "sk-ant-oat01-SECRET12345"},
 		{"no blank before the store line", "Your OAuth token:\ntok-1\nStore this token securely.\n", "tok-1"},
 		{"no marker", "sk-ant-abc\n", ""},
 		{"unparsable", "Your OAuth token:\n\nnot a token\n", ""},
@@ -84,6 +86,8 @@ func TestTokenScreenStyledMarker(t *testing.T) {
 		{"nf marker", "Sign in\n", "Your \x1b$(BOAuth token:\nsk-oat01-secret123\n", "sk-oat01-secret123"},
 		{"short escapes", "Signed in.\n", "Your\x1b7 OAuth token\x1b8:\n\x1b7sk-ant-oat01-secret123\x1b8\nStore this token securely\n", "sk-ant-oat01-secret123"},
 		{"short boundaries", "Sign in\nYour\x1b\x7f OAuth token:\n\x1b]0;Your OAuth token\x07Continue\n", "Yo\x1b[31mur\x1b0 OAuth\x1b]0;title\x07 token\x1b~:\n\x1b0sk-ant-\x1b1oat01-\nsec\x1b}ret123\x1b~\nStore this token securely\n", "sk-ant-oat01-secret123"},
+		{"APC", "Sign in\n\x1b_Your OAuth token\x1b\\Continue\n", "Your \x1b_marker=1\x1b\\OAuth token:\n\nsk-ant-\x1b_token=1\x1b\\oat01-SECRET12345\n", "sk-ant-oat01-SECRET12345"},
+		{"DCS", "Sign in\n\x1bPYour OAuth token\x1b\\Continue\n", "Your \x1bPmarker=1\x1b\\OAuth token:\n\nsk-ant-\x1bPtoken=1\x1b\\oat01-SECRET12345\n", "sk-ant-oat01-SECRET12345"},
 		{"no marker", "Prompt\n", "\x1b]0;Your OAuth token\x07Continue: Your\x1b[1m OAuth tok", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

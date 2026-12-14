@@ -1,0 +1,13 @@
+{
+  "None": false,
+  "Path": ".kogen/models/exec-setup-token-control-strings/model.qnt",
+  "Invariants": [
+    "EndsAtST",
+    "CutsOnlyAtRealMarker",
+    "ShowsOnlySafeText",
+    "CapturesAcrossWrites"
+  ],
+  "Seed": "1",
+  "Samples": "100",
+  "Steps": "17"
+}

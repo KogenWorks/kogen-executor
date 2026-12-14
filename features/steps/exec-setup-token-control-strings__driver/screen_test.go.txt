@@ -1,0 +1,58 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestAcceptanceSetupTokenControlStrings(t *testing.T) {
+	var input struct {
+		Prompt *string
+		Stdout string
+		Token  string
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("SETUP_TOKEN_CONTROL_STRINGS_FIXTURE")), &input); err != nil {
+		t.Fatalf("got fixture error %v, want valid JSON", err)
+	}
+	if input.Prompt == nil {
+		if got := parseSetupToken(input.Stdout); got != input.Token {
+			t.Errorf("got parsed token %q, want %q", got, input.Token)
+		}
+		return
+	}
+
+	stream := *input.Prompt + input.Stdout
+	for _, tc := range []struct {
+		name  string
+		width int
+	}{
+		{"whole", len(stream)},
+		{"bytewise", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			var mu sync.Mutex
+			var capture limitedBuffer
+			screen := &tokenScreen{mu: &mu, out: &out, captured: &capture}
+			for i := 0; i < len(stream); i += tc.width {
+				screen.Write([]byte(stream[i:min(i+tc.width, len(stream))]))
+			}
+			if got := out.String(); got != *input.Prompt {
+				t.Errorf("got output before flush %q, want %q", got, *input.Prompt)
+			}
+			screen.flush()
+			if got := out.String(); got != *input.Prompt {
+				t.Errorf("got output after flush %q, want %q", got, *input.Prompt)
+			}
+			if got := capture.String(); got != stream {
+				t.Errorf("got capture %q, want %q", got, stream)
+			}
+			if got := parseSetupToken(capture.String()); got != input.Token {
+				t.Errorf("got captured token %q, want %q", got, input.Token)
+			}
+		})
+	}
+}
