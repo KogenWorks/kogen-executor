@@ -1,0 +1,71 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/arguments.go": {
+        "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -198,7 +198,7 @@\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\t// \"Authorization: <scheme> [redacted]\" was already handled by the Authorization rule.\n-\t\tif strings.EqualFold(name, \"authorization\") && authSchemeRedacted.MatchString(s[m[6]:]) {\n+\t\tif (strings.EqualFold(name, \"authorization\") || strings.EqualFold(name, \"proxy-authorization\")) && authSchemeRedacted.MatchString(s[m[6]:]) {\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\tif len(value) >= 2 && (value[0] == '\\'' || value[0] == '\"') {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Proxy Bearer loses its scheme",
+      "scenario": "Redact header credentials without losing a scheme",
+      "step": "Then exec-proxy-auth-preserve-scheme: each header redacts to the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -198,7 +198,7 @@\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\t// \"Authorization: <scheme> [redacted]\" was already handled by the Authorization rule.\n-\t\tif (strings.EqualFold(name, \"authorization\") || strings.EqualFold(name, \"proxy-authorization\")) && authSchemeRedacted.MatchString(s[m[6]:]) {\n+\t\tif (strings.EqualFold(name, \"authorization\") || (strings.EqualFold(name, \"proxy-authorization\") && !strings.EqualFold(value, \"Bearer\"))) && authSchemeRedacted.MatchString(s[m[6]:]) {\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\tif len(value) >= 2 && (value[0] == '\\'' || value[0] == '\"') {\n"
+        }
+      }
+    },
+    {
+      "name": "Proxy Basic loses its scheme",
+      "scenario": "Redact header credentials without losing a scheme",
+      "step": "Then exec-proxy-auth-preserve-scheme: each header redacts to the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -198,7 +198,7 @@\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\t// \"Authorization: <scheme> [redacted]\" was already handled by the Authorization rule.\n-\t\tif (strings.EqualFold(name, \"authorization\") || strings.EqualFold(name, \"proxy-authorization\")) && authSchemeRedacted.MatchString(s[m[6]:]) {\n+\t\tif (strings.EqualFold(name, \"authorization\") || (strings.EqualFold(name, \"proxy-authorization\") && !strings.EqualFold(value, \"Basic\"))) && authSchemeRedacted.MatchString(s[m[6]:]) {\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\tif len(value) >= 2 && (value[0] == '\\'' || value[0] == '\"') {\n"
+        }
+      }
+    },
+    {
+      "name": "Proxy Token loses its scheme",
+      "scenario": "Redact header credentials without losing a scheme",
+      "step": "Then exec-proxy-auth-preserve-scheme: each header redacts to the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -198,7 +198,7 @@\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\t// \"Authorization: <scheme> [redacted]\" was already handled by the Authorization rule.\n-\t\tif (strings.EqualFold(name, \"authorization\") || strings.EqualFold(name, \"proxy-authorization\")) && authSchemeRedacted.MatchString(s[m[6]:]) {\n+\t\tif (strings.EqualFold(name, \"authorization\") || (strings.EqualFold(name, \"proxy-authorization\") && !strings.EqualFold(value, \"Token\"))) && authSchemeRedacted.MatchString(s[m[6]:]) {\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\tif len(value) >= 2 && (value[0] == '\\'' || value[0] == '\"') {\n"
+        }
+      }
+    },
+    {
+      "name": "Proxy header name match is case sensitive",
+      "scenario": "Redact header credentials without losing a scheme",
+      "step": "Then exec-proxy-auth-preserve-scheme: each header redacts to the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -198,7 +198,7 @@\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\t// \"Authorization: <scheme> [redacted]\" was already handled by the Authorization rule.\n-\t\tif (strings.EqualFold(name, \"authorization\") || strings.EqualFold(name, \"proxy-authorization\")) && authSchemeRedacted.MatchString(s[m[6]:]) {\n+\t\tif (strings.EqualFold(name, \"authorization\") || name == \"Proxy-Authorization\") && authSchemeRedacted.MatchString(s[m[6]:]) {\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\tif len(value) >= 2 && (value[0] == '\\'' || value[0] == '\"') {\n"
+        }
+      }
+    },
+    {
+      "name": "Proxy raw single-token credential is left unredacted",
+      "scenario": "Redact header credentials without losing a scheme",
+      "step": "Then exec-proxy-auth-preserve-scheme: each header redacts to the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -198,7 +198,7 @@\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\t// \"Authorization: <scheme> [redacted]\" was already handled by the Authorization rule.\n-\t\tif (strings.EqualFold(name, \"authorization\") || strings.EqualFold(name, \"proxy-authorization\")) && authSchemeRedacted.MatchString(s[m[6]:]) {\n+\t\tif strings.EqualFold(name, \"proxy-authorization\") || (strings.EqualFold(name, \"authorization\") && authSchemeRedacted.MatchString(s[m[6]:])) {\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\tif len(value) >= 2 && (value[0] == '\\'' || value[0] == '\"') {\n"
+        }
+      }
+    },
+    {
+      "name": "Authorization loses its existing scheme",
+      "scenario": "Redact header credentials without losing a scheme",
+      "step": "Then exec-proxy-auth-preserve-scheme: each header redacts to the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -198,7 +198,7 @@\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\t// \"Authorization: <scheme> [redacted]\" was already handled by the Authorization rule.\n-\t\tif (strings.EqualFold(name, \"authorization\") || strings.EqualFold(name, \"proxy-authorization\")) && authSchemeRedacted.MatchString(s[m[6]:]) {\n+\t\tif strings.EqualFold(name, \"proxy-authorization\") && authSchemeRedacted.MatchString(s[m[6]:]) {\n \t\t\treturn s[m[0]:m[1]]\n \t\t}\n \t\tif len(value) >= 2 && (value[0] == '\\'' || value[0] == '\"') {\n"
+        }
+      }
+    }
+  ]
+}

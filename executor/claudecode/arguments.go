@@ -197,8 +197,7 @@ func redactSecrets(s string, envValues []string) string {
 		if !secretNamed(name, value) || value == redactMark {
 			return s[m[0]:m[1]]
 		}
-		// "Authorization: <scheme> [redacted]" was already handled by the Authorization rule.
-		if strings.EqualFold(name, "authorization") && authSchemeRedacted.MatchString(s[m[6]:]) {
+		if (strings.EqualFold(name, "authorization") || strings.EqualFold(name, "proxy-authorization")) && authSchemeRedacted.MatchString(s[m[6]:]) {
 			return s[m[0]:m[1]]
 		}
 		if len(value) >= 2 && (value[0] == '\'' || value[0] == '"') {
