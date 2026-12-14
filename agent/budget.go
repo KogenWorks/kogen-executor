@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -133,6 +134,20 @@ func positiveStreamBytes(v any) bool {
 		return n > 0
 	case int:
 		return n > 0
+	case float64:
+		return n > 0
+	case json.Number:
+		s := n.String()
+		if strings.HasPrefix(s, "-") {
+			return false
+		}
+		if _, err := json.Marshal(n); err != nil {
+			return false
+		}
+		if i := strings.IndexAny(s, "eE"); i >= 0 {
+			s = s[:i]
+		}
+		return strings.ContainsAny(s, "123456789")
 	}
 	return false
 }

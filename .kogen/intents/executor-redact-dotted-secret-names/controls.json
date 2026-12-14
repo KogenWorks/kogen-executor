@@ -1,0 +1,61 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/arguments.go": {
+        "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -121,7 +121,7 @@\n \n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n-\trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n+\trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_.-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n \treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n@@ -132,7 +132,7 @@\n \t\t`|\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+`)\n \treCookie      = regexp.MustCompile(`(?i)(^|[\\s\"'])((?:Set-)?Cookie:[ \\t]*)`)\n \treAssignValue = regexp.MustCompile(`^(?:` + argValue + `)`)\n-\treOption      = regexp.MustCompile(`(^|\\s)(--?[A-Za-z0-9_][A-Za-z0-9_-]*)(\\s+)(?:` + argValue + `)`)\n+\treOption      = regexp.MustCompile(`(^|\\s)(--?[A-Za-z0-9_][A-Za-z0-9_.-]*)(\\s+)(?:` + argValue + `)`)\n )\n \n // secretEnvValues are the values of the secret-named NAME=VALUE entries of env that are long\n@@ -315,7 +315,7 @@\n }\n \n func isNameByte(c byte) bool {\n-\treturn c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-'\n+\treturn c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.'\n }\n \n // replaceMatches replaces every match of re in s by fn(s, submatch indexes).\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Dotted assignments bypass redaction",
+      "scenario": "Dotted names retain their full redaction classification",
+      "step": "Then executor-redact-dotted-secret-names: redacting each input gives the expected output:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -250,7 +250,7 @@\n \t\t\tcontinue\n \t\t}\n \t\tm := reAssignValue.FindStringIndex(s[i+1:])\n-\t\tif m == nil || !secretNamed(s[j:i], s[i+1:i+1+m[1]]) {\n+\t\tif m == nil || strings.Contains(s[j:i], \".\") || !secretNamed(s[j:i], s[i+1:i+1+m[1]]) {\n \t\t\tcontinue\n \t\t}\n \t\tb.WriteString(s[last : i+1])\n"
+        }
+      }
+    },
+    {
+      "name": "Space-separated options still split at the dot",
+      "scenario": "Dotted names retain their full redaction classification",
+      "step": "Then executor-redact-dotted-secret-names: redacting each input gives the expected output:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -132,7 +132,7 @@\n \t\t`|\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+`)\n \treCookie      = regexp.MustCompile(`(?i)(^|[\\s\"'])((?:Set-)?Cookie:[ \\t]*)`)\n \treAssignValue = regexp.MustCompile(`^(?:` + argValue + `)`)\n-\treOption      = regexp.MustCompile(`(^|\\s)(--?[A-Za-z0-9_][A-Za-z0-9_.-]*)(\\s+)(?:` + argValue + `)`)\n+\treOption      = regexp.MustCompile(`(^|\\s)(--?[A-Za-z0-9_][A-Za-z0-9_-]*)(\\s+)(?:` + argValue + `)`)\n )\n \n // secretEnvValues are the values of the secret-named NAME=VALUE entries of env that are long\n"
+        }
+      }
+    },
+    {
+      "name": "Colon pairs still split at the dot",
+      "scenario": "Dotted names retain their full redaction classification",
+      "step": "Then executor-redact-dotted-secret-names: redacting each input gives the expected output:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -121,7 +121,7 @@\n \n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n-\trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_.-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n+\trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n \treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n"
+        }
+      }
+    },
+    {
+      "name": "Dotted names lose the NO exemption",
+      "scenario": "Dotted names retain their full redaction classification",
+      "step": "Then executor-redact-dotted-secret-names: redacting each input gives the expected output:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -97,7 +97,7 @@\n \t\tif len(words) == 0 {\n \t\t\tcontinue\n \t\t}\n-\t\tif words[0] == \"NO\" || nonsecretLast[words[len(words)-1]] {\n+\t\tif (words[0] == \"NO\" && !strings.Contains(name, \".\")) || nonsecretLast[words[len(words)-1]] {\n \t\t\treturn false\n \t\t}\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Only dotted options are recognized",
+      "scenario": "Dotted names retain their full redaction classification",
+      "step": "Then executor-redact-dotted-secret-names: redacting each input gives the expected output:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -132,7 +132,7 @@\n \t\t`|\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+`)\n \treCookie      = regexp.MustCompile(`(?i)(^|[\\s\"'])((?:Set-)?Cookie:[ \\t]*)`)\n \treAssignValue = regexp.MustCompile(`^(?:` + argValue + `)`)\n-\treOption      = regexp.MustCompile(`(^|\\s)(--?[A-Za-z0-9_][A-Za-z0-9_.-]*)(\\s+)(?:` + argValue + `)`)\n+\treOption      = regexp.MustCompile(`(^|\\s)(--?[A-Za-z0-9_][A-Za-z0-9_-]*\\.[A-Za-z0-9_.-]*)(\\s+)(?:` + argValue + `)`)\n )\n \n // secretEnvValues are the values of the secret-named NAME=VALUE entries of env that are long\n"
+        }
+      }
+    }
+  ]
+}

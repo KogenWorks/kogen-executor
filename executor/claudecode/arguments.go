@@ -115,21 +115,24 @@ func secretNamed(name, value string) bool {
 	return tokens && !isCount(value)
 }
 
+const authScheme = `[A-Za-z0-9!#$%&'*+.^_` + "`" + `|~-]+`
+
 const argValue = `\$'(?:\\.|[^'\\])*'|\\"(?:\\.|[^"\\])*\\"|\\'(?:\\.|[^'\\])*\\'|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"` + "`" + `;&|()<>]+`
 
 var (
 	reHeader     = regexp.MustCompile(`(?i)(?:^|\s)(?:-H\s+|--header(?:\s+|=))(?:"[A-Za-z0-9_-]+:(?:\\[\s\S]|[^"\\])*(?:(")|\\?\z)|'[A-Za-z0-9_-]+:[^'\r\n]*')`)
-	rePair       = regexp.MustCompile(`(?i)(["']?[A-Za-z0-9_-]+["']?)(\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[redacted\][^\s,;}\]"']*|[^\s,;}\]"']+)`)
-	reBasicAuth  = regexp.MustCompile(`(^|\s)(?:-u\s+|--user(?:\s+|=))(?:"[^"\s:]+:(?:\\.|[^"\\])*"|'[^'\s:]+:[^']*'|[^\s:'"]+:[^\s'";&|()<>]+)`)
+	rePair       = regexp.MustCompile(`(?i)(["']?[A-Za-z0-9_.-]+["']?)(\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[redacted\][^\s,;}\]"']*|[^\s,;}\]"']+)`)
+	reBasicAuth  = regexp.MustCompile(`(^|\s)(?:-u\s+|--user(?:\s+|=))(?:"[^":]*:(?:\\.|[^"\\])*"|'[^':]*:[^']*'|[^\s:'"]*:[^\s'";&|()<>]+)`)
+	reProxyAuth  = regexp.MustCompile(`(^|\s)(?:-U|--proxy-user)(?:\s+|=)(?:"(?:\\[^:]|\\|[^"\\:])*:(?:\\.|[^"\\])*"|'(?:\\[^:]|\\|[^'\\:])*:(?:\\.|[^'\\])*'|[^\s:'"]*:[^\s'";&|()<>]*)`)
 	rePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\z)`)
 	reURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]*:)[^\s/@]+(@)`)
-	reAuthHeader = regexp.MustCompile(`(?i)(Authorization:\s*[A-Za-z]+\s+)[^\s'"]+`)
+	reAuthHeader = regexp.MustCompile(`(?i)(Authorization:\s*` + authScheme + `\s+)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s'"]+)`)
 	reTokens     = regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]+|\bgithub_pat_[A-Za-z0-9_]+|\bsk-[A-Za-z0-9_-]{20,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bxox[abprs]-[A-Za-z0-9-]+` +
 		`|\b(?:sk_live_|rk_live_|sk_test_)[A-Za-z0-9]{24,}|\bglpat-[A-Za-z0-9_-]{20,}|\bnpm_[A-Za-z0-9]{36,}|\bAIza[A-Za-z0-9_-]{35,}|\bxapp-[A-Za-z0-9-]+` +
 		`|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
 	reCookie      = regexp.MustCompile(`(?i)(^|[\s"'])((?:Set-)?Cookie:[ \t]*)`)
 	reAssignValue = regexp.MustCompile(`^(?:` + argValue + `)`)
-	reOption      = regexp.MustCompile(`(^|\s)(--?[A-Za-z0-9_][A-Za-z0-9_-]*)(\s+)(?:` + argValue + `)`)
+	reOption      = regexp.MustCompile(`(^|\s)(--?[A-Za-z0-9_][A-Za-z0-9_.-]*)(\s+)(?:` + argValue + `)`)
 )
 
 // secretEnvValues are the values of the secret-named NAME=VALUE entries of env that are long
@@ -177,15 +180,17 @@ func redactSecrets(s string, envValues []string) string {
 	})
 	s = redactCookies(s)
 	s = reAuthHeader.ReplaceAllString(s, "${1}"+redactMark)
-	s = replaceMatches(reBasicAuth, s, func(s string, m []int) string {
-		match := s[m[0]:m[1]]
-		colon := strings.IndexByte(match, ':')
-		suffix := ""
-		if match[len(match)-1] == '\'' || match[len(match)-1] == '"' {
-			suffix = match[len(match)-1:]
-		}
-		return match[:colon+1] + redactMark + suffix
-	})
+	for _, re := range []*regexp.Regexp{reBasicAuth, reProxyAuth} {
+		s = replaceMatches(re, s, func(s string, m []int) string {
+			match := s[m[0]:m[1]]
+			colon := strings.IndexByte(match, ':')
+			suffix := ""
+			if match[len(match)-1] == '\'' || match[len(match)-1] == '"' {
+				suffix = match[len(match)-1:]
+			}
+			return match[:colon+1] + redactMark + suffix
+		})
+	}
 	s = replaceMatches(rePair, s, func(s string, m []int) string {
 		name := strings.Trim(s[m[2]:m[3]], "\"'")
 		value := s[m[6]:m[7]]
@@ -193,7 +198,7 @@ func redactSecrets(s string, envValues []string) string {
 			return s[m[0]:m[1]]
 		}
 		// "Authorization: <scheme> [redacted]" was already handled by the Authorization rule.
-		if strings.EqualFold(name, "authorization") && isLetters(value) && authSchemeRedacted.MatchString(s[m[7]:]) {
+		if strings.EqualFold(name, "authorization") && authSchemeRedacted.MatchString(s[m[6]:]) {
 			return s[m[0]:m[1]]
 		}
 		if len(value) >= 2 && (value[0] == '\'' || value[0] == '"') {
@@ -257,16 +262,7 @@ func redactAssignments(s string) string {
 	return b.String()
 }
 
-var authSchemeRedacted = regexp.MustCompile(`^\s+\[redacted\]`)
-
-func isLetters(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if !isUpperByte(s[i]) && !isLowerByte(s[i]) {
-			return false
-		}
-	}
-	return s != ""
-}
+var authSchemeRedacted = regexp.MustCompile(`^` + authScheme + `\s+\[redacted\]`)
 
 // redactCookies replaces the value of every Cookie: or Set-Cookie: in s. The value runs to the
 // next quote when the name directly follows that quote, and otherwise to the end of the line.
@@ -319,7 +315,7 @@ func redactCookies(s string) string {
 }
 
 func isNameByte(c byte) bool {
-	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-'
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.'
 }
 
 // replaceMatches replaces every match of re in s by fn(s, submatch indexes).

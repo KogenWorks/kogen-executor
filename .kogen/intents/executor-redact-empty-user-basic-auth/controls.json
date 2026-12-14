@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/arguments.go": {
+        "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -122,7 +122,7 @@\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n \treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Unquoted empty usernames leak the password",
+      "scenario": "Redact empty usernames and preserve existing Basic Auth forms",
+      "step": "Then executor-redact-empty-user-basic-auth: redacting each input gives the expected output:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -122,7 +122,7 @@\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)`)\n \treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n"
+        }
+      }
+    },
+    {
+      "name": "Double-quoted empty usernames leak the password",
+      "scenario": "Redact empty usernames and preserve existing Basic Auth forms",
+      "step": "Then executor-redact-empty-user-basic-auth: redacting each input gives the expected output:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -122,7 +122,7 @@\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n \treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n"
+        }
+      }
+    },
+    {
+      "name": "Single-quoted empty usernames leak the password",
+      "scenario": "Redact empty usernames and preserve existing Basic Auth forms",
+      "step": "Then executor-redact-empty-user-basic-auth: redacting each input gives the expected output:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -122,7 +122,7 @@\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n \treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n"
+        }
+      }
+    },
+    {
+      "name": "Equals-form empty usernames leak the password",
+      "scenario": "Redact empty usernames and preserve existing Basic Auth forms",
+      "step": "Then executor-redact-empty-user-basic-auth: redacting each input gives the expected output:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -122,7 +122,7 @@\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user\\s+)(?:\"[^\":]*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]+)`)\n \treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U|--proxy-user)(?:\\s+|=)(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n"
+        }
+      }
+    },
+    {
+      "name": "Masking removes the closing quote",
+      "scenario": "Redact empty usernames and preserve existing Basic Auth forms",
+      "step": "Then executor-redact-empty-user-basic-auth: redacting each input gives the expected output:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -188,6 +188,9 @@\n \t\t\tif match[len(match)-1] == '\\'' || match[len(match)-1] == '\"' {\n \t\t\t\tsuffix = match[len(match)-1:]\n \t\t\t}\n+\t\t\tif re == reBasicAuth {\n+\t\t\t\tsuffix = \"\"\n+\t\t\t}\n \t\t\treturn match[:colon+1] + redactMark + suffix\n \t\t})\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Masking drops the separating colon",
+      "scenario": "Redact empty usernames and preserve existing Basic Auth forms",
+      "step": "Then executor-redact-empty-user-basic-auth: redacting each input gives the expected output:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -188,6 +188,9 @@\n \t\t\tif match[len(match)-1] == '\\'' || match[len(match)-1] == '\"' {\n \t\t\t\tsuffix = match[len(match)-1:]\n \t\t\t}\n+\t\t\tif re == reBasicAuth {\n+\t\t\t\treturn match[:colon] + redactMark + suffix\n+\t\t\t}\n \t\t\treturn match[:colon+1] + redactMark + suffix\n \t\t})\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Masking also replaces the unquoted username",
+      "scenario": "Redact empty usernames and preserve existing Basic Auth forms",
+      "step": "Then executor-redact-empty-user-basic-auth: redacting each input gives the expected output:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -188,6 +188,12 @@\n \t\t\tif match[len(match)-1] == '\\'' || match[len(match)-1] == '\"' {\n \t\t\t\tsuffix = match[len(match)-1:]\n \t\t\t}\n+\t\t\tif re == reBasicAuth && suffix == \"\" {\n+\t\t\t\tstart := strings.LastIndexAny(match[:colon], \" \\t\\n\\v\\f\\r=\") + 1\n+\t\t\t\tif start < colon {\n+\t\t\t\t\treturn match[:start] + redactMark + \":\" + redactMark\n+\t\t\t\t}\n+\t\t\t}\n \t\t\treturn match[:colon+1] + redactMark + suffix\n \t\t})\n \t}\n"
+        }
+      }
+    }
+  ]
+}

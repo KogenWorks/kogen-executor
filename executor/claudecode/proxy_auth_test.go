@@ -1,0 +1,29 @@
+package claudecode
+
+import "testing"
+
+func TestProxyBasicAuthRedaction(t *testing.T) {
+	cases := []struct{ name, input, want string }{
+		{"empty username", `curl -U :secret h`, `curl -U :[redacted] h`},
+		{"empty password", `curl -U user: h`, `curl -U user:[redacted] h`},
+		{"empty quoted username", `curl --proxy-user=":secret" h`, `curl --proxy-user=":[redacted]" h`},
+		{"escaped colon", `curl -U "user\:secret" h`, `curl -U "user\:[redacted]" h`},
+		{"short", `curl -U user:pass https://example.com`, `curl -U user:[redacted] https://example.com`},
+		{"long", `curl --proxy-user user:pass https://example.com`, `curl --proxy-user user:[redacted] https://example.com`},
+		{"regression", `curl --proxy-user "proxy user:proxy pass" https://example.com`, `curl --proxy-user "proxy user:[redacted]" https://example.com`},
+		{"single", `curl -U 'proxy user:proxy pass' https://example.com`, `curl -U 'proxy user:[redacted]' https://example.com`},
+		{"long equals", `curl --proxy-user=user:pass https://example.com`, `curl --proxy-user=user:[redacted] https://example.com`},
+		{"short equals", `curl -U=user:pass https://example.com`, `curl -U=user:[redacted] https://example.com`},
+		{"long equals single", `curl --proxy-user='proxy user:proxy pass' https://example.com`, `curl --proxy-user='proxy user:[redacted]' https://example.com`},
+		{"short equals double", `curl -U="proxy user:proxy pass" https://example.com`, `curl -U="proxy user:[redacted]" https://example.com`},
+		{"escaped double", `curl -U "proxy \"user:proxy \"pass tail" https://example.com`, `curl -U "proxy \"user:[redacted]" https://example.com`},
+		{"escaped single", `curl --proxy-user='proxy \'user:proxy \'pass tail' https://example.com`, `curl --proxy-user='proxy \'user:[redacted]' https://example.com`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := redactSecrets(tc.input, nil); got != tc.want {
+				t.Errorf("got %q want %q", got, tc.want)
+			}
+		})
+	}
+}

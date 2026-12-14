@@ -5,9 +5,7 @@ import (
 	"io"
 )
 
-// redactWriter replaces every occurrence of secret with mark before writing to w. It holds back
-// the last len(secret)-1 bytes of each write, so a secret split across writes is still caught;
-// Flush releases them.
+// redactWriter replaces every occurrence of secret with mark before writing to w.
 type redactWriter struct {
 	w            io.Writer
 	secret, mark []byte
@@ -26,10 +24,18 @@ func (r *redactWriter) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	buf := append(r.pending, p...)
-	buf = bytes.ReplaceAll(buf, r.secret, r.mark)
-	keep := min(len(r.secret)-1, len(buf))
-	out := buf[:len(buf)-keep]
-	r.pending = append([]byte{}, buf[len(buf)-keep:]...)
+	var out []byte
+	i := 0
+	for i+len(r.secret) <= len(buf) {
+		if bytes.Equal(buf[i:i+len(r.secret)], r.secret) {
+			out = append(out, r.mark...)
+			i += len(r.secret)
+		} else {
+			out = append(out, buf[i])
+			i++
+		}
+	}
+	r.pending = append([]byte{}, buf[i:]...)
 	if _, err := r.w.Write(out); err != nil {
 		return 0, err
 	}

@@ -1,7 +1,6 @@
 package claudecode
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"os"
@@ -101,20 +100,69 @@ func (s *tokenScreen) Write(p []byte) (int, error) {
 	}
 	data := append(s.held, p...)
 	s.held = nil
-	if i := bytes.Index(data, []byte(tokenMarker)); i >= 0 {
+	visible := make([]byte, 0, len(data))
+	positions := make([]int, 0, len(data))
+	end := len(data)
+	for i := 0; i < len(data); {
+		if data[i] == '\x1b' {
+			j := i + 1
+			if j == len(data) {
+				end = i
+				break
+			}
+			if data[j] == '[' {
+				j++
+				for j < len(data) && data[j] >= '0' && data[j] <= '?' {
+					j++
+				}
+				for j < len(data) && data[j] >= ' ' && data[j] <= '/' {
+					j++
+				}
+				if j == len(data) {
+					end = i
+					break
+				}
+				if data[j] >= '@' && data[j] <= '~' {
+					i = j + 1
+					continue
+				}
+			} else if data[j] == ']' {
+				j++
+				for j < len(data) && data[j] != '\x07' && data[j] != '\x1b' {
+					j++
+				}
+				if j == len(data) || (data[j] == '\x1b' && j+1 == len(data)) {
+					end = i
+					break
+				}
+				if data[j] == '\x07' {
+					i = j + 1
+					continue
+				}
+				if data[j+1] == '\\' {
+					i = j + 2
+					continue
+				}
+			}
+		}
+		visible = append(visible, data[i])
+		positions = append(positions, i)
+		i++
+	}
+	text := string(visible)
+	if i := strings.Index(text, tokenMarker); i >= 0 {
 		s.cut = true
-		s.out.Write(data[:i])
+		s.out.Write(data[:positions[i]])
 		return len(p), nil
 	}
-	keep := 0
-	for n := min(len(data), len(tokenMarker)-1); n > 0; n-- {
-		if string(data[len(data)-n:]) == tokenMarker[:n] {
-			keep = n
+	for n := min(len(text), len(tokenMarker)-1); n > 0; n-- {
+		if strings.HasSuffix(text, tokenMarker[:n]) {
+			end = positions[len(text)-n]
 			break
 		}
 	}
-	s.out.Write(data[:len(data)-keep])
-	s.held = append([]byte(nil), data[len(data)-keep:]...)
+	s.out.Write(data[:end])
+	s.held = append([]byte(nil), data[end:]...)
 	return len(p), nil
 }
 

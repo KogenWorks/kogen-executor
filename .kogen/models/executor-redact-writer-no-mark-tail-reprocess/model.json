@@ -1,0 +1,10 @@
+{
+  "None": false,
+  "Path": ".kogen/models/executor-redact-writer-no-mark-tail-reprocess/model.qnt",
+  "Invariants": [
+    "MatchesWholeSource"
+  ],
+  "Seed": "42",
+  "Samples": "300",
+  "Steps": "12"
+}

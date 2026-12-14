@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/arguments.go": {
+        "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -122,7 +122,7 @@\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:-U\\s+|--proxy-user\\s+|-U=|--proxy-user=)(?:\"(?:\\\\.|[^\"\\\\:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Short space form is not recognized",
+      "scenario": "Unquoted proxy credentials",
+      "step": "Then executor-redact-proxy-user-basic-auth: redacting each command gives the expected command:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -122,7 +122,7 @@\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:-U\\s+|--proxy-user\\s+|-U=|--proxy-user=)(?:\"(?:\\\\.|[^\"\\\\:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:--proxy-user\\s+|-U=|--proxy-user=)(?:\"(?:\\\\.|[^\"\\\\:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+        }
+      }
+    },
+    {
+      "name": "Long space form is not recognized",
+      "scenario": "Unquoted proxy credentials",
+      "step": "Then executor-redact-proxy-user-basic-auth: redacting each command gives the expected command:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -122,7 +122,7 @@\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:-U\\s+|--proxy-user\\s+|-U=|--proxy-user=)(?:\"(?:\\\\.|[^\"\\\\:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:-U\\s+|-U=|--proxy-user=)(?:\"(?:\\\\.|[^\"\\\\:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+        }
+      }
+    },
+    {
+      "name": "Short equals form is not recognized",
+      "scenario": "Equals-form proxy credentials",
+      "step": "Then executor-redact-proxy-user-basic-auth: redacting each command gives the expected command:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -122,7 +122,7 @@\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:-U\\s+|--proxy-user\\s+|-U=|--proxy-user=)(?:\"(?:\\\\.|[^\"\\\\:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:-U\\s+|--proxy-user\\s+|--proxy-user=)(?:\"(?:\\\\.|[^\"\\\\:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+        }
+      }
+    },
+    {
+      "name": "Long equals form is not recognized",
+      "scenario": "Equals-form proxy credentials",
+      "step": "Then executor-redact-proxy-user-basic-auth: redacting each command gives the expected command:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -122,7 +122,7 @@\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:-U\\s+|--proxy-user\\s+|-U=|--proxy-user=)(?:\"(?:\\\\.|[^\"\\\\:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:-U\\s+|--proxy-user\\s+|-U=)(?:\"(?:\\\\.|[^\"\\\\:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+        }
+      }
+    },
+    {
+      "name": "Quoted usernames with spaces are not recognized",
+      "scenario": "Quoted proxy credentials with spaces",
+      "step": "Then executor-redact-proxy-user-basic-auth: redacting each command gives the expected command:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -122,7 +122,7 @@\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:-U\\s+|--proxy-user\\s+|-U=|--proxy-user=)(?:\"(?:\\\\.|[^\"\\\\:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:-U\\s+|--proxy-user\\s+|-U=|--proxy-user=)(?:\"(?:\\\\.|[^\"\\\\\\s:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\\\s:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+        }
+      }
+    },
+    {
+      "name": "Escaped quotes terminate a quoted value early",
+      "scenario": "Escaped quotes inside proxy credentials",
+      "step": "Then executor-redact-proxy-user-basic-auth: redacting each command gives the expected command:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -122,7 +122,7 @@\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:-U\\s+|--proxy-user\\s+|-U=|--proxy-user=)(?:\"(?:\\\\.|[^\"\\\\:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:-U\\s+|--proxy-user\\s+|-U=|--proxy-user=)(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+        }
+      }
+    },
+    {
+      "name": "Origin basic-auth redaction is removed",
+      "scenario": "Existing origin basic-auth redaction",
+      "step": "Then executor-redact-proxy-user-basic-auth: redacting each command gives the expected command:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -122,7 +122,7 @@\n var (\n \treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n-\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-u\\s+|--user(?:\\s+|=))(?:\"[^\":]+:(?:\\\\.|[^\"\\\\])*\"|'[^':]+:[^']*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+)|(?:-U\\s+|--proxy-user\\s+|-U=|--proxy-user=)(?:\"(?:\\\\.|[^\"\\\\:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n+\treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:(?:-U\\s+|--proxy-user\\s+|-U=|--proxy-user=)(?:\"(?:\\\\.|[^\"\\\\:])+:(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\:])+:(?:\\\\.|[^'\\\\])*'|[^\\s:'\"]+:[^\\s'\";&|()<>]+))`)\n \trePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\\z)`)\n \treURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s:/@]*:)[^\\s/@]+(@)`)\n \treAuthHeader = regexp.MustCompile(`(?i)(Authorization:\\s*` + authScheme + `\\s+)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s'\"]+)`)\n"
+        }
+      }
+    }
+  ]
+}

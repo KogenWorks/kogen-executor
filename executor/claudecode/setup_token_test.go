@@ -69,3 +69,43 @@ func TestTokenScreenHoldsBackTheMarker(t *testing.T) {
 		t.Fatalf("out is %q", out.String())
 	}
 }
+
+func TestTokenScreenStyledMarker(t *testing.T) {
+	for _, tc := range []struct{ name, prompt, suffix, wantToken string }{
+		{"CSI", "Prompt\n", "\x1b[1mYour\x1b[0m OAuth token:\nsecret-1\n", "secret-1"},
+		{"CSI and OSC", "Sign in:\n\x1b]8;;https://example.test\x07https://example.test\x1b]8;;\x1b\\\n", "\x1b[1mYo\x1b]8;;url\x1b\\ur OAuth\x1b]8;;\x07 to\x1b[0mken:\nsecret-1\n", "secret-1"},
+		{"no marker", "Prompt\n", "\x1b]0;Your OAuth token\x07Continue: Your\x1b[1m OAuth tok", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := tc.prompt + tc.suffix
+			for split := 0; split <= len(stream)+1; split++ {
+				var out strings.Builder
+				var mu sync.Mutex
+				var captured limitedBuffer
+				s := &tokenScreen{mu: &mu, out: &out, captured: &captured}
+				if split <= len(stream) {
+					s.Write([]byte(stream[:split]))
+					s.Write([]byte(stream[split:]))
+				} else {
+					for i := range len(stream) {
+						s.Write([]byte(stream[i : i+1]))
+					}
+				}
+				if !strings.HasPrefix(out.String(), tc.prompt) {
+					t.Fatalf("split %d: got output %q, want prompt %q before flush", split, out.String(), tc.prompt)
+				}
+				s.flush()
+				if tc.wantToken == "" {
+					if out.String() != stream {
+						t.Fatalf("split %d: got %q, want %q", split, out.String(), stream)
+					}
+				} else if !strings.HasPrefix(tc.prompt+"\x1b[1m", out.String()) || !strings.HasPrefix(out.String(), tc.prompt) {
+					t.Fatalf("split %d: got output %q, want prompt and at most leading style", split, out.String())
+				}
+				if got := parseSetupToken(captured.String()); got != tc.wantToken {
+					t.Fatalf("split %d: got token %q, want %q", split, got, tc.wantToken)
+				}
+			}
+		})
+	}
+}

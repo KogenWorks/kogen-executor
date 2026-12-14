@@ -118,6 +118,12 @@ func TestToolArgumentsRedactionRules(t *testing.T) {
 		{`password: [redacted]secret`, `password: [redacted]`},
 		{`curl -u "admin:long secret" h`, `curl -u "admin:[redacted]" h`},
 		{`curl --user "admin:abc\"secret" h`, `curl --user "admin:[redacted]" h`},
+		{`curl -u "admin user:s3cr3tpass" https://example.com`, `curl -u "admin user:[redacted]" https://example.com`},
+		{`curl --user "admin user:s3cr3tpass" https://example.com`, `curl --user "admin user:[redacted]" https://example.com`},
+		{`curl --user="admin user:s3cr3tpass" https://example.com`, `curl --user="admin user:[redacted]" https://example.com`},
+		{`curl -u 'my user:s3cr3tpass' https://example.com`, `curl -u 'my user:[redacted]' https://example.com`},
+		{`curl --user 'my user:s3cr3tpass' https://example.com`, `curl --user 'my user:[redacted]' https://example.com`},
+		{`curl --user='my user:s3cr3tpass' https://example.com`, `curl --user='my user:[redacted]' https://example.com`},
 		{`curl -u admin:secret; echo ok`, `curl -u admin:[redacted]; echo ok`},
 		{`curl -H "X-Api-Key: s3cr3tVALUE9x" https://h/x`, `curl -H "X-Api-Key: [redacted]" https://h/x`},
 		{`curl -H "Cookie: session=s3cr3tVALUE9x" h`, `curl -H "Cookie: [redacted]" h`},
@@ -135,6 +141,27 @@ func TestToolArgumentsRedactionRules(t *testing.T) {
 		if got := redactSecrets(c.in, secretEnvValues(env)); got != c.want {
 			t.Errorf("%q: got %q want %q", c.in, got, c.want)
 		}
+	}
+}
+
+func TestRedactDottedSecretNames(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, input, want string
+	}{
+		{"api assignment", "api.key=mysecretvalue", "api.key=[redacted]"},
+		{"private assignment", "private.key=secret", "private.key=[redacted]"},
+		{"access assignment", "access.key=secret", "access.key=[redacted]"},
+		{"option", "--api.key mysecretvalue", "--api.key [redacted]"},
+		{"pair", "api.key: mysecretvalue", "api.key: [redacted]"},
+		{"no prefix", "no.token=publicval", "no.token=publicval"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := redactSecrets(tc.input, nil); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
