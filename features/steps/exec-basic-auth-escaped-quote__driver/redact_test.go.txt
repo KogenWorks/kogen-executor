@@ -1,0 +1,25 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"flag"
+	"os"
+	"testing"
+)
+
+func TestExecBasicAuthEscapedQuoteAcceptance(t *testing.T) {
+	var commands []string
+	if err := json.Unmarshal([]byte(flag.Arg(0)), &commands); err != nil {
+		t.Fatal(err)
+	}
+	for i, command := range commands {
+		commands[i] = redactSecrets(command, nil)
+	}
+	data, err := json.Marshal(commands)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(flag.Arg(1), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
