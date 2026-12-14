@@ -95,6 +95,31 @@ func TestResumeShapeQuestion(t *testing.T) {
 	}
 }
 
+func TestResumeShapeQuestionMalformedCheckpoint(t *testing.T) {
+	task, _, raw := pendingQuestion(t)
+	marker := filepath.Join(task.Root, "invoked")
+	if err := os.WriteFile(filepath.Join(task.Root, "agy"), []byte("#!/bin/sh\necho invoked > \"$MARKER\"\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MARKER", marker)
+	for _, tc := range []struct{ name, data string }{
+		{"unknown top-level", strings.Replace(string(raw), "{", `{"unexpected_field":"injected",`, 1)},
+		{"unknown totals", strings.Replace(string(raw), `"totals":{`, `"totals":{"unexpected_field":"injected",`, 1)},
+		{"trailing value", string(raw) + " {}"},
+		{"malformed trailing", string(raw) + " {"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := New().(questionResumer).ResumeQuestion(t.Context(), task, nil, json.RawMessage(tc.data))
+			if e, ok := sys.AsError(err); s != nil || !ok || e.Reason != executor.ReasonProtocol {
+				t.Fatalf("resume got %v, %v; want nil, protocol", s, err)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatalf("agy invocation marker got %v; want absent", err)
+			}
+		})
+	}
+}
+
 func TestResumeShapeQuestionUnavailable(t *testing.T) {
 	task, _, raw := pendingQuestion(t)
 	for _, tc := range []struct{ name, key, value string }{

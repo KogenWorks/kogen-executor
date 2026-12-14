@@ -61,7 +61,9 @@ func (s *session) QuestionCheckpoint() (json.RawMessage, error) {
 // not start a session or send the answer. Shape supplies it as round feedback.
 func (a adapter) ResumeQuestion(ctx context.Context, task executor.Task, emit executor.Sink, raw json.RawMessage) (executor.Session, error) {
 	var q questionCheckpoint
-	if json.Unmarshal(raw, &q) != nil || !q.valid(task) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if !json.Valid(raw) || decoder.Decode(&q) != nil || !q.valid(task) {
 		return nil, executor.Fail(executor.ReasonProtocol, "agy Shape question checkpoint does not match the task")
 	}
 	if !task.Deadline.IsZero() {

@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "executor/antigravity/question.go": {
+        "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -5,6 +5,7 @@\n \t\"context\"\n \t\"crypto/sha256\"\n \t\"encoding/json\"\n+\t\"io\"\n \t\"os/exec\"\n \t\"strings\"\n \t\"unicode\"\n@@ -61,7 +62,10 @@\n // not start a session or send the answer. Shape supplies it as round feedback.\n func (a adapter) ResumeQuestion(ctx context.Context, task executor.Task, emit executor.Sink, raw json.RawMessage) (executor.Session, error) {\n \tvar q questionCheckpoint\n-\tif json.Unmarshal(raw, &q) != nil || !q.valid(task) {\n+\tvar extra any\n+\td := json.NewDecoder(bytes.NewReader(raw))\n+\td.DisallowUnknownFields()\n+\tif d.Decode(&q) != nil || d.Decode(&extra) != io.EOF || !q.valid(task) {\n \t\treturn nil, executor.Fail(executor.ReasonProtocol, \"agy Shape question checkpoint does not match the task\")\n \t}\n \tif !task.Deadline.IsZero() {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Allow unknown object fields",
+      "scenario": "Resume only a valid single checkpoint object",
+      "step": "Then exec-antigravity-question-reject-unknown-fields: each resume returns the listed session and error reason with the listed agy invocation status",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -64,7 +64,6 @@\n \tvar q questionCheckpoint\n \tvar extra any\n \td := json.NewDecoder(bytes.NewReader(raw))\n-\td.DisallowUnknownFields()\n \tif d.Decode(&q) != nil || d.Decode(&extra) != io.EOF || !q.valid(task) {\n \t\treturn nil, executor.Fail(executor.ReasonProtocol, \"agy Shape question checkpoint does not match the task\")\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Allow a second well-formed JSON value",
+      "scenario": "Resume only a valid single checkpoint object",
+      "step": "Then exec-antigravity-question-reject-unknown-fields: each resume returns the listed session and error reason with the listed agy invocation status",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -65,7 +65,7 @@\n \tvar extra any\n \td := json.NewDecoder(bytes.NewReader(raw))\n \td.DisallowUnknownFields()\n-\tif d.Decode(&q) != nil || d.Decode(&extra) != io.EOF || !q.valid(task) {\n+\tif d.Decode(&q) != nil || hasInvalidTrailer(d.Decode(&extra)) || !q.valid(task) {\n \t\treturn nil, executor.Fail(executor.ReasonProtocol, \"agy Shape question checkpoint does not match the task\")\n \t}\n \tif !task.Deadline.IsZero() {\n@@ -97,3 +97,7 @@\n \t}\n \treturn nil, executor.Fail(executor.ReasonUnavailable, \"saved agy Shape conversation unavailable\")\n }\n+\n+func hasInvalidTrailer(err error) bool {\n+\treturn err != nil && err != io.EOF\n+}\n"
+        }
+      }
+    },
+    {
+      "name": "Accept malformed trailing bytes as end of input",
+      "scenario": "Resume only a valid single checkpoint object",
+      "step": "Then exec-antigravity-question-reject-unknown-fields: each resume returns the listed session and error reason with the listed agy invocation status",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -65,7 +65,7 @@\n \tvar extra any\n \td := json.NewDecoder(bytes.NewReader(raw))\n \td.DisallowUnknownFields()\n-\tif d.Decode(&q) != nil || d.Decode(&extra) != io.EOF || !q.valid(task) {\n+\tif d.Decode(&q) != nil || (d.Decode(&extra) == nil && io.EOF != nil) || !q.valid(task) {\n \t\treturn nil, executor.Fail(executor.ReasonProtocol, \"agy Shape question checkpoint does not match the task\")\n \t}\n \tif !task.Deadline.IsZero() {\n"
+        }
+      }
+    },
+    {
+      "name": "Run agy before checking the checkpoint",
+      "scenario": "Resume only a valid single checkpoint object",
+      "step": "Then exec-antigravity-question-reject-unknown-fields: each resume returns the listed session and error reason with the listed agy invocation status",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -61,6 +61,12 @@\n // ResumeQuestion restores only the conversation selected by Shape. It does\n // not start a session or send the answer. Shape supplies it as round feedback.\n func (a adapter) ResumeQuestion(ctx context.Context, task executor.Task, emit executor.Sink, raw json.RawMessage) (executor.Session, error) {\n+\tif !task.Deadline.IsZero() {\n+\t\tvar cancel context.CancelFunc\n+\t\tctx, cancel = context.WithDeadline(ctx, task.Deadline)\n+\t\tdefer cancel()\n+\t}\n+\tversion, err := exec.CommandContext(ctx, \"agy\", \"--version\").Output()\n \tvar q questionCheckpoint\n \tvar extra any\n \td := json.NewDecoder(bytes.NewReader(raw))\n@@ -68,12 +74,6 @@\n \tif d.Decode(&q) != nil || d.Decode(&extra) != io.EOF || !q.valid(task) {\n \t\treturn nil, executor.Fail(executor.ReasonProtocol, \"agy Shape question checkpoint does not match the task\")\n \t}\n-\tif !task.Deadline.IsZero() {\n-\t\tvar cancel context.CancelFunc\n-\t\tctx, cancel = context.WithDeadline(ctx, task.Deadline)\n-\t\tdefer cancel()\n-\t}\n-\tversion, err := exec.CommandContext(ctx, \"agy\", \"--version\").Output()\n \tif ctx.Err() != nil {\n \t\treturn nil, contextError(ctx)\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Report unavailability for invalid checkpoint JSON",
+      "scenario": "Resume only a valid single checkpoint object",
+      "step": "Then exec-antigravity-question-reject-unknown-fields: each resume returns the listed session and error reason with the listed agy invocation status",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -66,7 +66,7 @@\n \td := json.NewDecoder(bytes.NewReader(raw))\n \td.DisallowUnknownFields()\n \tif d.Decode(&q) != nil || d.Decode(&extra) != io.EOF || !q.valid(task) {\n-\t\treturn nil, executor.Fail(executor.ReasonProtocol, \"agy Shape question checkpoint does not match the task\")\n+\t\treturn nil, executor.Fail(executor.ReasonUnavailable, \"agy Shape question checkpoint does not match the task\")\n \t}\n \tif !task.Deadline.IsZero() {\n \t\tvar cancel context.CancelFunc\n"
+        }
+      }
+    },
+    {
+      "name": "Return a session for invalid checkpoint JSON",
+      "scenario": "Resume only a valid single checkpoint object",
+      "step": "Then exec-antigravity-question-reject-unknown-fields: each resume returns the listed session and error reason with the listed agy invocation status",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -66,7 +66,7 @@\n \td := json.NewDecoder(bytes.NewReader(raw))\n \td.DisallowUnknownFields()\n \tif d.Decode(&q) != nil || d.Decode(&extra) != io.EOF || !q.valid(task) {\n-\t\treturn nil, executor.Fail(executor.ReasonProtocol, \"agy Shape question checkpoint does not match the task\")\n+\t\treturn &session{}, executor.Fail(executor.ReasonProtocol, \"agy Shape question checkpoint does not match the task\")\n \t}\n \tif !task.Deadline.IsZero() {\n \t\tvar cancel context.CancelFunc\n"
+        }
+      }
+    },
+    {
+      "name": "Reject the otherwise valid saved checkpoint",
+      "scenario": "Resume only a valid single checkpoint object",
+      "step": "Then exec-antigravity-question-reject-unknown-fields: each resume returns the listed session and error reason with the listed agy invocation status",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -65,7 +65,7 @@\n \tvar extra any\n \td := json.NewDecoder(bytes.NewReader(raw))\n \td.DisallowUnknownFields()\n-\tif d.Decode(&q) != nil || d.Decode(&extra) != io.EOF || !q.valid(task) {\n+\tif d.Decode(&q) != nil || d.Decode(&extra) != io.EOF || q.valid(task) {\n \t\treturn nil, executor.Fail(executor.ReasonProtocol, \"agy Shape question checkpoint does not match the task\")\n \t}\n \tif !task.Deadline.IsZero() {\n"
+        }
+      }
+    }
+  ]
+}

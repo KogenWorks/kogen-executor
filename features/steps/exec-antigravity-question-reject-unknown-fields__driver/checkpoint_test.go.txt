@@ -1,0 +1,85 @@
+package antigravity
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/KogenAI/kogen-loop/sys"
+)
+
+func TestObserveShapeQuestionCheckpointJSON(t *testing.T) {
+	var cases []struct{ Change, Data string }
+	if err := json.Unmarshal([]byte(os.Getenv("CHECKPOINT_OBSERVER_CASES")), &cases); err != nil {
+		t.Fatalf("cases got %v; want a JSON array", err)
+	}
+	task, handle, raw := pendingQuestion(t)
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "called")
+	const agy = `#!/bin/sh
+printf 'called\n' >> "$CHECKPOINT_OBSERVER_MARKER" || exit 4
+case "$*" in
+  --version) printf '%s\n' "$VERSION";;
+  'conversations list --limit 0') printf '%s\n' "$LIST";;
+  *) exit 3;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte(agy), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("CHECKPOINT_OBSERVER_MARKER", marker)
+	results := make([][3]string, 0, len(cases))
+	for _, tc := range cases {
+		input := string(raw)
+		switch tc.Change {
+		case "unchanged":
+		case "whitespace":
+			input += " \t\r\n"
+		case "top-level", "totals":
+			prefix := "{"
+			if tc.Change == "totals" {
+				prefix = `"totals":{`
+			}
+			before, after, ok := strings.Cut(input, prefix)
+			if !ok {
+				t.Fatalf("%s got no %q in the saved checkpoint; want an object to extend", tc.Change, prefix)
+			}
+			input = before + prefix + tc.Data + "," + after
+		case "trailing":
+			input += " " + tc.Data
+		default:
+			t.Fatalf("change got %q; want a known fixture change", tc.Change)
+		}
+		resumed, err := New().(questionResumer).ResumeQuestion(t.Context(), task, nil, json.RawMessage(input))
+		result := [3]string{"nil", "none", "no"}
+		if e, ok := sys.AsError(err); ok {
+			result[1] = e.Reason
+		} else if err != nil {
+			result[1] = "untyped error"
+		}
+		if resumed != nil {
+			result[0] = "different handle"
+			if err == nil && resumed.Handle() == handle {
+				result[0] = "original handle"
+			}
+			resumed.Close()
+		}
+		if err := os.Remove(marker); err == nil {
+			result[2] = "yes"
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		results = append(results, result)
+	}
+	out, err := json.Marshal(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("CHECKPOINT_RESUME_RESULTS %s\n", out)
+}
