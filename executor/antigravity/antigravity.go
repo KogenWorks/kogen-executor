@@ -3,7 +3,10 @@ package antigravity
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -11,13 +14,18 @@ import (
 	"github.com/KogenAI/kogen-executor/executor"
 )
 
-type adapter struct{}
+type adapter struct{ readOnly bool }
 type session struct {
-	task   executor.Task
-	handle executor.Handle
+	adapter
+	emit         executor.Sink
+	conversation string
+	totals       counters
+	task         executor.Task
+	handle       executor.Handle
 }
 
-func New() executor.Executor { return adapter{} }
+func New() executor.Executor         { return adapter{} }
+func NewReadOnly() executor.Executor { return adapter{readOnly: true} }
 func (adapter) Describe() executor.Descriptor {
 	version := "agy unknown"
 	if out, err := exec.Command("agy", "--version").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
@@ -26,13 +34,17 @@ func (adapter) Describe() executor.Descriptor {
 	roles := []string{executor.RoleShape, executor.RoleBuild, executor.RoleReview}
 	caps := make(map[string]executor.RoleCapabilities)
 	for _, role := range roles {
-		caps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}
+		caps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Continuation: true, Blocker: role == executor.RoleBuild, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}
 	}
-	return executor.Descriptor{Name: executor.Antigravity, Contract: executor.Contract, Version: version, Capabilities: executor.Capabilities{Roles: roles, Resume: executor.ResumeNone, Usage: executor.UsageHarness}, RoleCapabilities: caps}
+	return executor.Descriptor{Name: executor.Antigravity, Contract: executor.Contract, Version: version, Capabilities: executor.Capabilities{Roles: roles, Continuation: true, Blocker: true, Resume: executor.ResumeNone, Usage: executor.UsageHarness}, RoleCapabilities: caps}
 }
 func (a adapter) Start(ctx context.Context, task executor.Task, emit executor.Sink) (executor.Session, error) {
 	d := a.Describe()
-	return &session{task: task, handle: executor.Handle{Executor: executor.Antigravity, Role: task.Role, Version: d.Version, Resume: executor.ResumeNone}}, nil
+	// The executor session exists before the first prompt. agy assigns the
+	// provider conversation ID only after completing that prompt.
+	var id [16]byte
+	rand.Read(id[:])
+	return &session{adapter: a, task: task, emit: emit, handle: executor.Handle{SessionID: "agy-" + hex.EncodeToString(id[:]), Executor: executor.Antigravity, Role: task.Role, Version: d.Version, Resume: executor.ResumeNone}}, nil
 }
 func (s *session) Handle() executor.Handle { return s.handle }
 func (s *session) Close() error            { return nil }
@@ -43,17 +55,49 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 		defer cancel()
 	}
 	prompt := s.task.Brief.Stable + "\n\n" + s.task.Brief.Dynamic
-	if len(s.task.Schema) > 0 {
-		prompt += "\n\n" + string(s.task.Schema)
-	}
-	if in.Feedback != "" {
+	if s.conversation != "" {
+		prompt = in.Feedback
+	} else if in.Feedback != "" {
 		prompt += "\n\n" + in.Feedback
 	}
-	cmd := exec.Command("agy", "-p="+prompt, "--model", s.task.Model, "--effort", s.task.Effort, "--output-format", "json")
+	stream := len(s.task.Schema) > 0
+	args := []string{"--model", s.task.Model, "--effort", s.task.Effort}
+	if stream {
+		args = append(args, "--input-format", "stream-json", "--output-format", "stream-json", "-p=")
+	} else {
+		args = append(args, "--output-format", "json", "-p="+prompt, "--disable-slash-commands")
+	}
+	if s.conversation != "" {
+		args = append(args, "--conversation", s.conversation)
+	}
+	if s.readOnly || s.task.Role == executor.RoleShape {
+		args = append(args, "--mode", "plan")
+	} else {
+		args = append(args, "--mode", "accept-edits")
+	}
+	if len(s.task.Schema) > 0 {
+		args = append(args, "--json-schema", string(s.task.Schema))
+	}
+	cmd := exec.Command("agy", args...)
 	cmd.Dir = s.task.Root
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var out bytes.Buffer
-	cmd.Stdout = &out
+	var pipe io.ReadCloser
+	if stream {
+		text := s.render(s.task.Role, prompt)
+		if len(text) > promptLimit {
+			return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "agy prompt exceeds the 131072-byte tested limit; split the task before sending")
+		}
+		cmd.Stdin = inputFor(text)
+		var err error
+		pipe, err = cmd.StdoutPipe()
+		if err != nil {
+			return executor.RoundResult{}, executor.Fail(executor.ReasonFailed, "could not pipe agy output")
+		}
+		defer pipe.Close()
+	} else {
+		cmd.Stdout = &out
+	}
 	if ctx.Err() != nil {
 		return executor.RoundResult{}, contextError(ctx)
 	}
@@ -70,7 +114,15 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 		case <-done:
 		}
 	}()
-	_ = cmd.Wait()
+	var final json.RawMessage
+	var streamErr error
+	if stream {
+		final, streamErr = finalResult(pipe, s.emit)
+		if streamErr != nil {
+			_, _ = io.Copy(io.Discard, pipe)
+		}
+	}
+	waitErr := cmd.Wait()
 	close(done)
 	<-stopped
 	if ctx.Err() != nil {
@@ -78,6 +130,25 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 		return executor.RoundResult{}, contextError(ctx)
 	}
 	data := bytes.TrimSpace(out.Bytes())
+	if stream && streamErr == nil {
+		r, err := s.submission(final)
+		if waitErr != nil {
+			err = executor.Fail(executor.ReasonFailed, "agy exited unsuccessfully: "+waitErr.Error())
+		}
+		if err != nil {
+			if s.emit != nil {
+				s.emit(map[string]any{"event": "executor_round_failed", "role": s.task.Role, "executor": executor.Antigravity, "usage": r.Usage, "session_id": s.handle.SessionID})
+			}
+			return executor.RoundResult{Usage: r.Usage, Handle: s.handle}, err
+		}
+		return r, nil
+	}
+	if waitErr != nil {
+		return executor.RoundResult{}, executor.Fail(executor.ReasonFailed, "agy exited unsuccessfully: "+waitErr.Error())
+	}
+	if streamErr != nil {
+		return executor.RoundResult{}, streamErr
+	}
 	if !json.Valid(data) {
 		return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "agy output is not valid JSON")
 	}

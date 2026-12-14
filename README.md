@@ -15,6 +15,16 @@ It is a component of [Kogen](https://github.com/KogenAI/kogen), which pins an ex
 - `testproc`: process isolation for tests with process-wide state.
 - `core`: what kogen-build and kogen-review share: token totals, the review record, an external executor's state and usage and the small encodings both write. The persisted Build state and the run record are kogen-build's; the review's contract and its material are kogen-review's.
 
+## Antigravity Shape questions
+
+After accepting a question, Shape can save the opaque result of
+`QuestionCheckpoint()` with its private pending state. Keep it out of logs and
+source control. Shape binds the original request and checkout, manages the
+one-shot answer and calls `ResumeQuestion` before sending the answer as the
+first round's feedback. The adapter checks the task, agy version and exact
+conversation ID before inference, then counts only new usage. A missing
+conversation requires an explicit restart. General resume remains unsupported.
+
 ## Decoding JSON for display
 
 Consumer callers that pass decoded JSON values to `core.Display` should use
