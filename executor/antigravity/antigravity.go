@@ -174,7 +174,19 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 			Cached *int `json:"cached"`
 			Output *int `json:"output"`
 		}
-		if json.Unmarshal(fields["usage"], &usage) == nil && usage.Input != nil && usage.Cached != nil && usage.Output != nil {
+		err := json.Unmarshal(fields["usage"], &usage)
+		var rawUsage struct {
+			Input  json.RawMessage `json:"input"`
+			Cached json.RawMessage `json:"cached"`
+			Output json.RawMessage `json:"output"`
+		}
+		_ = json.Unmarshal(fields["usage"], &rawUsage)
+		for _, n := range []json.RawMessage{rawUsage.Input, rawUsage.Cached, rawUsage.Output} {
+			if len(n) > 0 && n[0] == '-' && strings.ContainsAny(strings.SplitN(string(n), "eE", 2)[0], "123456789") {
+				return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "negative agy usage")
+			}
+		}
+		if err == nil && usage.Input != nil && usage.Cached != nil && usage.Output != nil {
 			result.Usage = executor.Usage{Input: usage.Input, Cached: usage.Cached, Output: usage.Output, State: executor.UsageComplete, Source: executor.UsageHarness}
 		}
 	}

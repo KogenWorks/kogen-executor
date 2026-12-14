@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "executor/antigravity/antigravity.go": {
+        "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -174,7 +174,11 @@\n \t\t\tCached *int `json:\"cached\"`\n \t\t\tOutput *int `json:\"output\"`\n \t\t}\n-\t\tif json.Unmarshal(fields[\"usage\"], &usage) == nil && usage.Input != nil && usage.Cached != nil && usage.Output != nil {\n+\t\tusageErr := json.Unmarshal(fields[\"usage\"], &usage)\n+\t\tif usage.Input != nil && *usage.Input < 0 || usage.Cached != nil && *usage.Cached < 0 || usage.Output != nil && *usage.Output < 0 {\n+\t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"negative agy usage\")\n+\t\t}\n+\t\tif usageErr == nil && usage.Input != nil && usage.Cached != nil && usage.Output != nil {\n \t\t\tresult.Usage = executor.Usage{Input: usage.Input, Cached: usage.Cached, Output: usage.Output, State: executor.UsageComplete, Source: executor.UsageHarness}\n \t\t}\n \t}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Ignore negative input",
+      "scenario": "Reject negative input",
+      "step": "Then exec-antigravity-reject-negative-nonstream-usage: the round returns this outcome:",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -175,7 +175,7 @@\n \t\t\tOutput *int `json:\"output\"`\n \t\t}\n \t\tusageErr := json.Unmarshal(fields[\"usage\"], &usage)\n-\t\tif usage.Input != nil && *usage.Input < 0 || usage.Cached != nil && *usage.Cached < 0 || usage.Output != nil && *usage.Output < 0 {\n+\t\tif usage.Cached != nil && *usage.Cached < 0 || usage.Output != nil && *usage.Output < 0 {\n \t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"negative agy usage\")\n \t\t}\n \t\tif usageErr == nil && usage.Input != nil && usage.Cached != nil && usage.Output != nil {\n"
+        }
+      }
+    },
+    {
+      "name": "Ignore negative cached",
+      "scenario": "Reject negative cached usage",
+      "step": "Then exec-antigravity-reject-negative-nonstream-usage: the round returns this outcome:",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -175,7 +175,7 @@\n \t\t\tOutput *int `json:\"output\"`\n \t\t}\n \t\tusageErr := json.Unmarshal(fields[\"usage\"], &usage)\n-\t\tif usage.Input != nil && *usage.Input < 0 || usage.Cached != nil && *usage.Cached < 0 || usage.Output != nil && *usage.Output < 0 {\n+\t\tif usage.Input != nil && *usage.Input < 0 || usage.Output != nil && *usage.Output < 0 {\n \t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"negative agy usage\")\n \t\t}\n \t\tif usageErr == nil && usage.Input != nil && usage.Cached != nil && usage.Output != nil {\n"
+        }
+      }
+    },
+    {
+      "name": "Ignore negative output",
+      "scenario": "Reject negative output",
+      "step": "Then exec-antigravity-reject-negative-nonstream-usage: the round returns this outcome:",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -175,7 +175,7 @@\n \t\t\tOutput *int `json:\"output\"`\n \t\t}\n \t\tusageErr := json.Unmarshal(fields[\"usage\"], &usage)\n-\t\tif usage.Input != nil && *usage.Input < 0 || usage.Cached != nil && *usage.Cached < 0 || usage.Output != nil && *usage.Output < 0 {\n+\t\tif usage.Input != nil && *usage.Input < 0 || usage.Cached != nil && *usage.Cached < 0 {\n \t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"negative agy usage\")\n \t\t}\n \t\tif usageErr == nil && usage.Input != nil && usage.Cached != nil && usage.Output != nil {\n"
+        }
+      }
+    },
+    {
+      "name": "Check only complete usage",
+      "scenario": "Reject negative usage in an incomplete object",
+      "step": "Then exec-antigravity-reject-negative-nonstream-usage: the round returns this outcome:",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -175,7 +175,7 @@\n \t\t\tOutput *int `json:\"output\"`\n \t\t}\n \t\tusageErr := json.Unmarshal(fields[\"usage\"], &usage)\n-\t\tif usage.Input != nil && *usage.Input < 0 || usage.Cached != nil && *usage.Cached < 0 || usage.Output != nil && *usage.Output < 0 {\n+\t\tif usage.Input != nil && usage.Cached != nil && usage.Output != nil && (usage.Input != nil && *usage.Input < 0 || usage.Cached != nil && *usage.Cached < 0 || usage.Output != nil && *usage.Output < 0) {\n \t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"negative agy usage\")\n \t\t}\n \t\tif usageErr == nil && usage.Input != nil && usage.Cached != nil && usage.Output != nil {\n"
+        }
+      }
+    },
+    {
+      "name": "Return a different diagnostic",
+      "scenario": "Reject negative input",
+      "step": "Then exec-antigravity-reject-negative-nonstream-usage: the round returns this outcome:",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -176,7 +176,7 @@\n \t\t}\n \t\tusageErr := json.Unmarshal(fields[\"usage\"], &usage)\n \t\tif usage.Input != nil && *usage.Input < 0 || usage.Cached != nil && *usage.Cached < 0 || usage.Output != nil && *usage.Output < 0 {\n-\t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"negative agy usage\")\n+\t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"invalid agy usage\")\n \t\t}\n \t\tif usageErr == nil && usage.Input != nil && usage.Cached != nil && usage.Output != nil {\n \t\t\tresult.Usage = executor.Usage{Input: usage.Input, Cached: usage.Cached, Output: usage.Output, State: executor.UsageComplete, Source: executor.UsageHarness}\n"
+        }
+      }
+    },
+    {
+      "name": "Mark complete usage partial",
+      "scenario": "Preserve complete non-negative usage",
+      "step": "Then exec-antigravity-reject-negative-nonstream-usage: the round returns this outcome:",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -179,7 +179,7 @@\n \t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"negative agy usage\")\n \t\t}\n \t\tif usageErr == nil && usage.Input != nil && usage.Cached != nil && usage.Output != nil {\n-\t\t\tresult.Usage = executor.Usage{Input: usage.Input, Cached: usage.Cached, Output: usage.Output, State: executor.UsageComplete, Source: executor.UsageHarness}\n+\t\t\tresult.Usage = executor.Usage{Input: usage.Input, Cached: usage.Cached, Output: usage.Output, State: executor.UsagePartial, Source: executor.UsageHarness}\n \t\t}\n \t}\n \treturn result, nil\n"
+        }
+      }
+    },
+    {
+      "name": "Mark harness usage as provider usage",
+      "scenario": "Preserve complete non-negative usage",
+      "step": "Then exec-antigravity-reject-negative-nonstream-usage: the round returns this outcome:",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -179,7 +179,7 @@\n \t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"negative agy usage\")\n \t\t}\n \t\tif usageErr == nil && usage.Input != nil && usage.Cached != nil && usage.Output != nil {\n-\t\t\tresult.Usage = executor.Usage{Input: usage.Input, Cached: usage.Cached, Output: usage.Output, State: executor.UsageComplete, Source: executor.UsageHarness}\n+\t\t\tresult.Usage = executor.Usage{Input: usage.Input, Cached: usage.Cached, Output: usage.Output, State: executor.UsageComplete, Source: executor.UsageProvider}\n \t\t}\n \t}\n \treturn result, nil\n"
+        }
+      }
+    }
+  ]
+}
