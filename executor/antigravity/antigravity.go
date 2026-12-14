@@ -3,6 +3,8 @@ package antigravity
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"os/exec"
 	"strings"
@@ -13,8 +15,9 @@ import (
 
 type adapter struct{}
 type session struct {
-	task   executor.Task
-	handle executor.Handle
+	conversation string
+	task         executor.Task
+	handle       executor.Handle
 }
 
 func New() executor.Executor { return adapter{} }
@@ -26,13 +29,17 @@ func (adapter) Describe() executor.Descriptor {
 	roles := []string{executor.RoleShape, executor.RoleBuild, executor.RoleReview}
 	caps := make(map[string]executor.RoleCapabilities)
 	for _, role := range roles {
-		caps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}
+		caps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Continuation: true, Blocker: role == executor.RoleBuild, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}
 	}
-	return executor.Descriptor{Name: executor.Antigravity, Contract: executor.Contract, Version: version, Capabilities: executor.Capabilities{Roles: roles, Resume: executor.ResumeNone, Usage: executor.UsageHarness}, RoleCapabilities: caps}
+	return executor.Descriptor{Name: executor.Antigravity, Contract: executor.Contract, Version: version, Capabilities: executor.Capabilities{Roles: roles, Continuation: true, Blocker: true, Resume: executor.ResumeNone, Usage: executor.UsageHarness}, RoleCapabilities: caps}
 }
 func (a adapter) Start(ctx context.Context, task executor.Task, emit executor.Sink) (executor.Session, error) {
 	d := a.Describe()
-	return &session{task: task, handle: executor.Handle{Executor: executor.Antigravity, Role: task.Role, Version: d.Version, Resume: executor.ResumeNone}}, nil
+	// The executor session exists before the first prompt. agy assigns the
+	// provider conversation ID only after completing that prompt.
+	var id [16]byte
+	rand.Read(id[:])
+	return &session{task: task, handle: executor.Handle{SessionID: "agy-" + hex.EncodeToString(id[:]), Executor: executor.Antigravity, Role: task.Role, Version: d.Version, Resume: executor.ResumeNone}}, nil
 }
 func (s *session) Handle() executor.Handle { return s.handle }
 func (s *session) Close() error            { return nil }
@@ -43,13 +50,27 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 		defer cancel()
 	}
 	prompt := s.task.Brief.Stable + "\n\n" + s.task.Brief.Dynamic
-	if len(s.task.Schema) > 0 {
-		prompt += "\n\n" + string(s.task.Schema)
-	}
-	if in.Feedback != "" {
+	if s.conversation != "" {
+		prompt = in.Feedback
+	} else if in.Feedback != "" {
 		prompt += "\n\n" + in.Feedback
 	}
-	cmd := exec.Command("agy", "-p="+prompt, "--model", s.task.Model, "--effort", s.task.Effort, "--output-format", "json")
+	if len(s.task.Schema) > 0 && s.task.Role == executor.RoleShape {
+		prompt += "\n\nSubmit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field."
+	}
+	args := []string{"-p=" + prompt, "--model", s.task.Model, "--effort", s.task.Effort, "--output-format", "json", "--disable-slash-commands"}
+	if s.conversation != "" {
+		args = append(args, "--conversation", s.conversation)
+	}
+	if s.task.Role == executor.RoleShape {
+		args = append(args, "--mode", "plan")
+	} else {
+		args = append(args, "--mode", "accept-edits")
+	}
+	if len(s.task.Schema) > 0 {
+		args = append(args, "--json-schema", string(s.task.Schema))
+	}
+	cmd := exec.Command("agy", args...)
 	cmd.Dir = s.task.Root
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var out bytes.Buffer
@@ -70,7 +91,7 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 		case <-done:
 		}
 	}()
-	_ = cmd.Wait()
+	waitErr := cmd.Wait()
 	close(done)
 	<-stopped
 	if ctx.Err() != nil {
@@ -78,6 +99,12 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 		return executor.RoundResult{}, contextError(ctx)
 	}
 	data := bytes.TrimSpace(out.Bytes())
+	if waitErr != nil {
+		return executor.RoundResult{}, executor.Fail(executor.ReasonFailed, "agy exited unsuccessfully: "+waitErr.Error())
+	}
+	if len(s.task.Schema) > 0 {
+		return s.submission(data)
+	}
 	if !json.Valid(data) {
 		return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "agy output is not valid JSON")
 	}

@@ -53,8 +53,13 @@ cat "$STATE/output-$n"
 		}
 		output := round.Structured
 		if len(output) == 0 {
-			output, _ = json.Marshal(map[string]any{"ending": round.End, "usage": round.Usage, "result": round.Claim})
+			output = json.RawMessage(`{}`)
 		}
+		envelope := map[string]any{"status": "SUCCESS", "conversation_id": "one", "ending": round.End, "structured_output": output}
+		if u := round.Usage; u != nil {
+			envelope["usage"] = map[string]int{"input_tokens": u.Input, "cache_read_tokens": u.Cached, "output_tokens": u.Output}
+		}
+		output, _ = json.Marshal(envelope)
 		if err := os.WriteFile(filepath.Join(d.state, "output-"+n), output, 0644); err != nil {
 			t.Fatal(err)
 		}

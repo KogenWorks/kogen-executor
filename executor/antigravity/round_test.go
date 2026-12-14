@@ -13,7 +13,7 @@ import (
 
 func TestRoundOutput(t *testing.T) {
 	bin := t.TempDir()
-	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.2; exit; fi\nprintf '%s' \"$OUTPUT\"\nexit 1\n"
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.2; exit; fi\nprintf '%s' \"$OUTPUT\"\nexit 0\n"
 	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -62,5 +62,21 @@ func TestRoundOutput(t *testing.T) {
 				t.Fatalf("handle %+v", r.Handle)
 			}
 		})
+	}
+}
+
+func TestNonzeroExitRejectsValidOutput(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "agy"), []byte(`#!/bin/sh
+echo '{"status":"SUCCESS","structured_output":{},"conversation_id":"one"}'
+exit 1
+`), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root)
+	s := session{task: executor.Task{Root: root, Schema: json.RawMessage("{}")}}
+	_, err := s.Round(context.Background(), executor.Input{})
+	if e, ok := sys.AsError(err); !ok || e.Reason != executor.ReasonFailed {
+		t.Fatalf("error %v", err)
 	}
 }
