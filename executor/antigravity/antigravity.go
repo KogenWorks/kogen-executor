@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -13,14 +14,18 @@ import (
 	"github.com/KogenAI/kogen-executor/executor"
 )
 
-type adapter struct{}
+type adapter struct{ readOnly bool }
 type session struct {
+	adapter
+	emit         executor.Sink
 	conversation string
+	totals       counters
 	task         executor.Task
 	handle       executor.Handle
 }
 
-func New() executor.Executor { return adapter{} }
+func New() executor.Executor         { return adapter{} }
+func NewReadOnly() executor.Executor { return adapter{readOnly: true} }
 func (adapter) Describe() executor.Descriptor {
 	version := "agy unknown"
 	if out, err := exec.Command("agy", "--version").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
@@ -39,7 +44,7 @@ func (a adapter) Start(ctx context.Context, task executor.Task, emit executor.Si
 	// provider conversation ID only after completing that prompt.
 	var id [16]byte
 	rand.Read(id[:])
-	return &session{task: task, handle: executor.Handle{SessionID: "agy-" + hex.EncodeToString(id[:]), Executor: executor.Antigravity, Role: task.Role, Version: d.Version, Resume: executor.ResumeNone}}, nil
+	return &session{adapter: a, task: task, emit: emit, handle: executor.Handle{SessionID: "agy-" + hex.EncodeToString(id[:]), Executor: executor.Antigravity, Role: task.Role, Version: d.Version, Resume: executor.ResumeNone}}, nil
 }
 func (s *session) Handle() executor.Handle { return s.handle }
 func (s *session) Close() error            { return nil }
@@ -55,14 +60,17 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	} else if in.Feedback != "" {
 		prompt += "\n\n" + in.Feedback
 	}
-	if len(s.task.Schema) > 0 && s.task.Role == executor.RoleShape {
-		prompt += "\n\nSubmit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field."
+	stream := len(s.task.Schema) > 0
+	args := []string{"--model", s.task.Model, "--effort", s.task.Effort}
+	if stream {
+		args = append(args, "--input-format", "stream-json", "--output-format", "stream-json", "-p=")
+	} else {
+		args = append(args, "--output-format", "json", "-p="+prompt, "--disable-slash-commands")
 	}
-	args := []string{"-p=" + prompt, "--model", s.task.Model, "--effort", s.task.Effort, "--output-format", "json", "--disable-slash-commands"}
 	if s.conversation != "" {
 		args = append(args, "--conversation", s.conversation)
 	}
-	if s.task.Role == executor.RoleShape {
+	if s.readOnly || s.task.Role == executor.RoleShape {
 		args = append(args, "--mode", "plan")
 	} else {
 		args = append(args, "--mode", "accept-edits")
@@ -74,7 +82,22 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	cmd.Dir = s.task.Root
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var out bytes.Buffer
-	cmd.Stdout = &out
+	var pipe io.ReadCloser
+	if stream {
+		text := s.render(s.task.Role, prompt)
+		if len(text) > promptLimit {
+			return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "agy prompt exceeds the 131072-byte tested limit; split the task before sending")
+		}
+		cmd.Stdin = inputFor(text)
+		var err error
+		pipe, err = cmd.StdoutPipe()
+		if err != nil {
+			return executor.RoundResult{}, executor.Fail(executor.ReasonFailed, "could not pipe agy output")
+		}
+		defer pipe.Close()
+	} else {
+		cmd.Stdout = &out
+	}
 	if ctx.Err() != nil {
 		return executor.RoundResult{}, contextError(ctx)
 	}
@@ -91,6 +114,14 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 		case <-done:
 		}
 	}()
+	var final json.RawMessage
+	var streamErr error
+	if stream {
+		final, streamErr = finalResult(pipe, s.emit)
+		if streamErr != nil {
+			_, _ = io.Copy(io.Discard, pipe)
+		}
+	}
 	waitErr := cmd.Wait()
 	close(done)
 	<-stopped
@@ -99,11 +130,24 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 		return executor.RoundResult{}, contextError(ctx)
 	}
 	data := bytes.TrimSpace(out.Bytes())
+	if stream && streamErr == nil {
+		r, err := s.submission(final)
+		if waitErr != nil {
+			err = executor.Fail(executor.ReasonFailed, "agy exited unsuccessfully: "+waitErr.Error())
+		}
+		if err != nil {
+			if s.emit != nil {
+				s.emit(map[string]any{"event": "executor_round_failed", "role": s.task.Role, "executor": executor.Antigravity, "usage": r.Usage, "session_id": s.handle.SessionID})
+			}
+			return executor.RoundResult{Usage: r.Usage, Handle: s.handle}, err
+		}
+		return r, nil
+	}
 	if waitErr != nil {
 		return executor.RoundResult{}, executor.Fail(executor.ReasonFailed, "agy exited unsuccessfully: "+waitErr.Error())
 	}
-	if len(s.task.Schema) > 0 {
-		return s.submission(data)
+	if streamErr != nil {
+		return executor.RoundResult{}, streamErr
 	}
 	if !json.Valid(data) {
 		return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "agy output is not valid JSON")

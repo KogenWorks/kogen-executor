@@ -24,7 +24,7 @@ func (d *driver) Prepare(t *testing.T, root string, script conformance.Script) (
 if [ "$1" = "--version" ]; then echo test; exit; fi
 n=$(($(cat "$STATE/count" 2>/dev/null || echo 0) + 1))
 echo "$n" > "$STATE/count"
-printf '%s' "$1" > "$STATE/prompt-$n"
+cat > "$STATE/prompt-$n"
 sh "$STATE/actions-$n"
 cat "$STATE/output-$n"
 `
@@ -33,6 +33,7 @@ cat "$STATE/output-$n"
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("STATE", d.state)
+	var in, out, cached int
 	for i, round := range script.Rounds {
 		var actions strings.Builder
 		for _, a := range round.Actions {
@@ -57,9 +58,12 @@ cat "$STATE/output-$n"
 		}
 		envelope := map[string]any{"status": "SUCCESS", "conversation_id": "one", "ending": round.End, "structured_output": output}
 		if u := round.Usage; u != nil {
-			envelope["usage"] = map[string]int{"input_tokens": u.Input, "cache_read_tokens": u.Cached, "output_tokens": u.Output}
+			in += u.Input
+			out += u.Output
+			cached += u.Cached
+			envelope["usage"] = map[string]int{"input_tokens": in, "cache_read_tokens": cached, "output_tokens": out}
 		}
-		output, _ = json.Marshal(envelope)
+		output, _ = json.Marshal(map[string]any{"event": "result", "result": envelope})
 		if err := os.WriteFile(filepath.Join(d.state, "output-"+n), output, 0644); err != nil {
 			t.Fatal(err)
 		}

@@ -68,7 +68,7 @@ func TestRoundOutput(t *testing.T) {
 func TestNonzeroExitRejectsValidOutput(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "agy"), []byte(`#!/bin/sh
-echo '{"status":"SUCCESS","structured_output":{},"conversation_id":"one"}'
+echo '{"event":"result","result":{"status":"SUCCESS","structured_output":{},"conversation_id":"one"}}'
 exit 1
 `), 0755); err != nil {
 		t.Fatal(err)

@@ -26,3 +26,28 @@ func TestSubmission(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
+
+func TestContinuationUsage(t *testing.T) {
+	var s session
+	round := func(usage string) executor.Usage {
+		t.Helper()
+		res, err := s.submission([]byte(`{"conversation_id":"one","status":"SUCCESS","structured_output":{},"usage":` + usage + `}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Usage
+	}
+	first := round(`{"input_tokens":17696,"output_tokens":24355,"cache_read_tokens":53384,"thinking_tokens":21518}`)
+	u := round(`{"input_tokens":45285,"output_tokens":31779,"cache_read_tokens":150259,"thinking_tokens":26147}`)
+	if *first.Input != 17696 || *u.Input != 27589 || *u.Output != 7424 || *u.Cached != 96875 || *u.Reasoning != 4629 {
+		t.Fatal(u)
+	}
+	u = round(`{"input_tokens":45,"output_tokens":31779}`)
+	if u.Input != nil || u.Cached != nil || *u.Output != 0 || u.State != executor.UsagePartial {
+		t.Fatal(u)
+	}
+	u = round(`{"cache_read_tokens":333333}`)
+	if u.Cached != nil || u.State != executor.UsageUnknown {
+		t.Fatal(u)
+	}
+}
