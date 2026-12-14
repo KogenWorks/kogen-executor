@@ -82,13 +82,26 @@ func (s *session) submission(data []byte) (executor.RoundResult, error) {
 			if d.Decode(&b) != nil || len(b.Paths) == 0 || strings.TrimSpace(b.Reason) == "" || strings.TrimSpace(b.Evidence) == "" {
 				return r, executor.Fail(executor.ReasonProtocol, "invalid agy blocker")
 			}
+			seen := make(map[string]bool)
 			for _, path := range b.Paths {
-				if strings.TrimSpace(path) == "" {
+				if strings.TrimSpace(path) == "" || seen[path] {
 					return r, executor.Fail(executor.ReasonProtocol, "invalid agy blocker")
 				}
+				seen[path] = true
 			}
 			r.Ending = executor.EndBlocker
 			r.Blocker = &b
+		}
+		for key := range obj {
+			if key != "summary" && key != "blocker" {
+				return r, executor.Fail(executor.ReasonProtocol, "invalid agy build submission")
+			}
+		}
+		if raw, ok := obj["summary"]; ok && string(raw) != "null" {
+			var summary string
+			if json.Unmarshal(raw, &summary) != nil {
+				return r, executor.Fail(executor.ReasonProtocol, "invalid agy build submission")
+			}
 		}
 	} else {
 		r.Structured = env.Object

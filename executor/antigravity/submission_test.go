@@ -18,6 +18,12 @@ func TestSubmission(t *testing.T) {
 		if err != nil || string(r.Structured) != `{"verdict":"approve"}` || s.conversation != "one" || r.Usage.State != "complete" || *r.Usage.Cached != 81 || *r.Usage.Reasoning != 3 {
 			t.Fatalf("%+v %v", r, err)
 		}
+		for _, object := range []string{`{"summary":123,"extra":true}`, `{"blocker":{"paths":["a","a"],"reason":"r","evidence":"e"}}`} {
+			r, err := s.submission([]byte(`{"status":"SUCCESS","conversation_id":"one","structured_output":` + object + `}`))
+			if err != nil || string(r.Structured) != object || r.Ending != executor.EndFinish || r.Blocker != nil {
+				t.Errorf("role %s got %+v %v, want passthrough %s", role, r, err, object)
+			}
+		}
 		for _, bad := range []string{"null", "{}", strings.Replace(wrapped, "SUCCESS", "FAILED", 1), strings.Replace(wrapped, "one", "two", 1), strings.Replace(wrapped, "structured_output", "result", 1), strings.Replace(wrapped, "42", "-1", 1)} {
 			if _, err := s.submission([]byte(bad)); err == nil {
 				t.Errorf("accepted %s", bad)
@@ -28,6 +34,57 @@ func TestSubmission(t *testing.T) {
 	r, err := s.submission([]byte(`{"status":"SUCCESS","conversation_id":"one","structured_output":{"blocker":{"paths":["x"],"reason":"locked","evidence":"change required"}}}`))
 	if err != nil || r.Ending != executor.EndBlocker || r.Blocker.Paths[0] != "x" || r.Structured != nil || r.Usage.State != executor.UsageUnknown {
 		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestSubmissionBuildValidation(t *testing.T) {
+	cases := []struct{ name, object, detail string }{
+		{"unknown key", `{"summary":"done","extra_field":123}`, ""},
+		{"case sensitive key", `{"Summary":"done"}`, ""},
+		{"combined defect", `{"blocker":{"paths":["a.go","a.go"],"reason":"blocked","evidence":"err"},"extra_field":123}`, "invalid agy blocker"},
+		{"number", `{"summary":123}`, ""},
+		{"boolean", `{"summary":false}`, ""},
+		{"array", `{"summary":[]}`, ""},
+		{"object", `{"summary":{}}`, ""},
+		{"duplicate", `{"blocker":{"paths":["a.go","a.go"],"reason":"blocked","evidence":"err"}}`, "invalid agy blocker"},
+		{"decoded nonadjacent duplicate", `{"blocker":{"paths":["a.go","b.go","\u0061.go"],"reason":"blocked","evidence":"err"}}`, "invalid agy blocker"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := session{task: executor.Task{Role: executor.RoleBuild}}
+			_, err := s.submission([]byte(`{"status":"SUCCESS","conversation_id":"one","structured_output":` + tc.object + `}`))
+			e, ok := sys.AsError(err)
+			if !ok || e.Reason != executor.ReasonProtocol || (tc.detail != "" && e.Detail != tc.detail) {
+				t.Fatalf("error got %v, want protocol detail %q", err, tc.detail)
+			}
+		})
+	}
+}
+
+func TestSubmissionBuildValid(t *testing.T) {
+	cases := []struct {
+		name, object string
+		blocker      *executor.BlockerClaim
+	}{
+		{"omitted", `{}`, nil},
+		{"null", `{"summary":null,"blocker":null}`, nil},
+		{"summary", `{"summary":"done"}`, nil},
+		{"empty summary", `{"summary":""}`, nil},
+		{"blocker", `{"blocker":{"paths":["a.go"],"reason":"blocked","evidence":"err"}}`, &executor.BlockerClaim{Paths: []string{"a.go"}, Reason: "blocked", Evidence: "err"}},
+		{"both", `{"summary":"blocked","blocker":{"paths":["b.go","a.go"," a.go "],"reason":" blocked ","evidence":"err"}}`, &executor.BlockerClaim{Paths: []string{"b.go", "a.go", " a.go "}, Reason: " blocked ", Evidence: "err"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := session{task: executor.Task{Role: executor.RoleBuild}}
+			r, err := s.submission([]byte(`{"status":"SUCCESS","conversation_id":"one","structured_output":` + tc.object + `}`))
+			ending := executor.EndFinish
+			if tc.blocker != nil {
+				ending = executor.EndBlocker
+			}
+			if err != nil || r.Ending != ending || r.Structured != nil || !reflect.DeepEqual(r.Blocker, tc.blocker) {
+				t.Fatalf("got %+v %v, want ending %s blocker %+v and no structured output", r, err, ending, tc.blocker)
+			}
+		})
 	}
 }
 

@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "executor/antigravity/submission.go": {
+        "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -75,6 +75,7 @@\n \t\treturn r, executor.Fail(executor.ReasonProtocol, \"agy returned no structured output object\")\n \t}\n \tif s.task.Role == executor.RoleBuild {\n+\t\tvar blocker *executor.BlockerClaim\n \t\tif raw, ok := obj[\"blocker\"]; ok && string(raw) != \"null\" {\n \t\t\tvar b executor.BlockerClaim\n \t\t\td := json.NewDecoder(bytes.NewReader(raw))\n@@ -82,13 +83,29 @@\n \t\t\tif d.Decode(&b) != nil || len(b.Paths) == 0 || strings.TrimSpace(b.Reason) == \"\" || strings.TrimSpace(b.Evidence) == \"\" {\n \t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy blocker\")\n \t\t\t}\n+\t\t\tseen := make(map[string]bool, len(b.Paths))\n \t\t\tfor _, path := range b.Paths {\n-\t\t\t\tif strings.TrimSpace(path) == \"\" {\n+\t\t\t\tif strings.TrimSpace(path) == \"\" || seen[path] {\n \t\t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy blocker\")\n \t\t\t\t}\n+\t\t\t\tseen[path] = true\n \t\t\t}\n+\t\t\tblocker = &b\n+\t\t}\n+\t\tfor key := range obj {\n+\t\t\tif key != \"summary\" && key != \"blocker\" {\n+\t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"unknown agy build field\")\n+\t\t\t}\n+\t\t}\n+\t\tif raw, ok := obj[\"summary\"]; ok && string(raw) != \"null\" {\n+\t\t\tvar summary string\n+\t\t\tif json.Unmarshal(raw, &summary) != nil {\n+\t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy summary\")\n+\t\t\t}\n+\t\t}\n+\t\tif blocker != nil {\n \t\t\tr.Ending = executor.EndBlocker\n-\t\t\tr.Blocker = &b\n+\t\t\tr.Blocker = blocker\n \t\t}\n \t} else {\n \t\tr.Structured = env.Object\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Accept unknown Build keys",
+      "scenario": "Reject invalid Build objects and preserve valid submissions",
+      "step": "Then exec-antigravity-strict-build-submission: submission returns every expected outcome",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -92,11 +92,6 @@\n \t\t\t}\n \t\t\tblocker = &b\n \t\t}\n-\t\tfor key := range obj {\n-\t\t\tif key != \"summary\" && key != \"blocker\" {\n-\t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"unknown agy build field\")\n-\t\t\t}\n-\t\t}\n \t\tif raw, ok := obj[\"summary\"]; ok && string(raw) != \"null\" {\n \t\t\tvar summary string\n \t\t\tif json.Unmarshal(raw, &summary) != nil {\n"
+        }
+      }
+    },
+    {
+      "name": "Accept non-string Build summaries",
+      "scenario": "Reject invalid Build objects and preserve valid submissions",
+      "step": "Then exec-antigravity-strict-build-submission: submission returns every expected outcome",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -97,12 +97,6 @@\n \t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"unknown agy build field\")\n \t\t\t}\n \t\t}\n-\t\tif raw, ok := obj[\"summary\"]; ok && string(raw) != \"null\" {\n-\t\t\tvar summary string\n-\t\t\tif json.Unmarshal(raw, &summary) != nil {\n-\t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy summary\")\n-\t\t\t}\n-\t\t}\n \t\tif blocker != nil {\n \t\t\tr.Ending = executor.EndBlocker\n \t\t\tr.Blocker = blocker\n"
+        }
+      }
+    },
+    {
+      "name": "Reject only adjacent duplicate paths",
+      "scenario": "Reject invalid Build objects and preserve valid submissions",
+      "step": "Then exec-antigravity-strict-build-submission: submission returns every expected outcome",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -83,12 +83,10 @@\n \t\t\tif d.Decode(&b) != nil || len(b.Paths) == 0 || strings.TrimSpace(b.Reason) == \"\" || strings.TrimSpace(b.Evidence) == \"\" {\n \t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy blocker\")\n \t\t\t}\n-\t\t\tseen := make(map[string]bool, len(b.Paths))\n-\t\t\tfor _, path := range b.Paths {\n-\t\t\t\tif strings.TrimSpace(path) == \"\" || seen[path] {\n+\t\t\tfor i, path := range b.Paths {\n+\t\t\t\tif strings.TrimSpace(path) == \"\" || (i > 0 && b.Paths[i-1] == path) {\n \t\t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy blocker\")\n \t\t\t\t}\n-\t\t\t\tseen[path] = true\n \t\t\t}\n \t\t\tblocker = &b\n \t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Reject an optional null Build summary",
+      "scenario": "Reject invalid Build objects and preserve valid submissions",
+      "step": "Then exec-antigravity-strict-build-submission: submission returns every expected outcome",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -97,7 +97,10 @@\n \t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"unknown agy build field\")\n \t\t\t}\n \t\t}\n-\t\tif raw, ok := obj[\"summary\"]; ok && string(raw) != \"null\" {\n+\t\tif raw, ok := obj[\"summary\"]; ok {\n+\t\t\tif string(raw) == \"null\" {\n+\t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy summary\")\n+\t\t\t}\n \t\t\tvar summary string\n \t\t\tif json.Unmarshal(raw, &summary) != nil {\n \t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy summary\")\n"
+        }
+      }
+    },
+    {
+      "name": "Truncate a valid blocker claim",
+      "scenario": "Reject invalid Build objects and preserve valid submissions",
+      "step": "Then exec-antigravity-strict-build-submission: submission returns every expected outcome",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -90,6 +90,7 @@\n \t\t\t\t}\n \t\t\t\tseen[path] = true\n \t\t\t}\n+\t\t\tb.Paths = b.Paths[:1]\n \t\t\tblocker = &b\n \t\t}\n \t\tfor key := range obj {\n"
+        }
+      }
+    },
+    {
+      "name": "Apply Build validation to Review",
+      "scenario": "Reject invalid Build objects and preserve valid submissions",
+      "step": "Then exec-antigravity-strict-build-submission: submission returns every expected outcome",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -74,7 +74,7 @@\n \t\t}\n \t\treturn r, executor.Fail(executor.ReasonProtocol, \"agy returned no structured output object\")\n \t}\n-\tif s.task.Role == executor.RoleBuild {\n+\tif s.task.Role == executor.RoleBuild || s.task.Role == executor.RoleReview {\n \t\tvar blocker *executor.BlockerClaim\n \t\tif raw, ok := obj[\"blocker\"]; ok && string(raw) != \"null\" {\n \t\t\tvar b executor.BlockerClaim\n"
+        }
+      }
+    },
+    {
+      "name": "Apply Build validation to Shape",
+      "scenario": "Reject invalid Build objects and preserve valid submissions",
+      "step": "Then exec-antigravity-strict-build-submission: submission returns every expected outcome",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -74,7 +74,7 @@\n \t\t}\n \t\treturn r, executor.Fail(executor.ReasonProtocol, \"agy returned no structured output object\")\n \t}\n-\tif s.task.Role == executor.RoleBuild {\n+\tif s.task.Role == executor.RoleBuild || s.task.Role == executor.RoleShape {\n \t\tvar blocker *executor.BlockerClaim\n \t\tif raw, ok := obj[\"blocker\"]; ok && string(raw) != \"null\" {\n \t\t\tvar b executor.BlockerClaim\n"
+        }
+      }
+    }
+  ]
+}

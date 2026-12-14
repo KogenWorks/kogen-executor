@@ -1,0 +1,40 @@
+package antigravity
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-loop/sys"
+)
+
+func TestStrictBuildSubmissionAcceptance(t *testing.T) {
+	var inputs []struct {
+		Role   string
+		Object json.RawMessage
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("AGY_STRICT_BUILD_INPUTS")), &inputs); err != nil {
+		t.Fatalf("TestStrictBuildSubmissionAcceptance inputs got %v, want JSON rows", err)
+	}
+	outcomes := make([]map[string]any, 0, len(inputs))
+	for _, input := range inputs {
+		s := session{task: executor.Task{Role: input.Role}}
+		payload := `{"status":"SUCCESS","conversation_id":"one","structured_output":` + string(input.Object) + `}`
+		r, err := s.submission([]byte(payload))
+		switch e, ok := sys.AsError(err); {
+		case ok:
+			outcomes = append(outcomes, map[string]any{"class": e.Class, "reason": e.Reason, "detail": e.Detail})
+		case err != nil:
+			outcomes = append(outcomes, map[string]any{"unexpectedError": err.Error()})
+		default:
+			outcomes = append(outcomes, map[string]any{"ending": r.Ending, "blocker": r.Blocker, "structured": r.Structured})
+		}
+	}
+	encoded, err := json.Marshal(outcomes)
+	if err != nil {
+		t.Fatalf("TestStrictBuildSubmissionAcceptance output got %v, want JSON outcomes", err)
+	}
+	fmt.Printf("AGY_STRICT_BUILD_OUTCOMES %s\n", encoded)
+}
