@@ -38,6 +38,8 @@ func TestParseSetupToken(t *testing.T) {
 	for _, c := range []struct{ name, in, want string }{
 		{"plain", "x\nYour OAuth token (valid for 1 year):\n\nsk-ant-abc_1\n\nStore this token securely.\n", "sk-ant-abc_1"},
 		{"wrapped with escapes", " Your OAuth token (valid for 1 year):\r\n\n \x1b[1msk-ant-\x1b[22m\n \x1b]8;;http://x\x07TOKEN-1\x1b]8;;\x1b\\\n Store this token securely.\n", "sk-ant-TOKEN-1"},
+		{"charset marker", "Sign in\nYour \x1b(BOAuth token:\n\nsk-ant-oat01-SECRET_TOKEN_VALUE\n", "sk-ant-oat01-SECRET_TOKEN_VALUE"},
+		{"wrapped with charset", "Your OAuth token:\n\n\x1b(Bsk-ant-\x1b(Boat01-\nSECRET_\x1b(BTOKEN_VALUE\x1b(B\n\nStore this token securely\n", "sk-ant-oat01-SECRET_TOKEN_VALUE"},
 		{"no blank before the store line", "Your OAuth token:\ntok-1\nStore this token securely.\n", "tok-1"},
 		{"no marker", "sk-ant-abc\n", ""},
 		{"unparsable", "Your OAuth token:\n\nnot a token\n", ""},
@@ -74,6 +76,7 @@ func TestTokenScreenStyledMarker(t *testing.T) {
 	for _, tc := range []struct{ name, prompt, suffix, wantToken string }{
 		{"CSI", "Prompt\n", "\x1b[1mYour\x1b[0m OAuth token:\nsecret-1\n", "secret-1"},
 		{"CSI and OSC", "Sign in:\n\x1b]8;;https://example.test\x07https://example.test\x1b]8;;\x1b\\\n", "\x1b[1mYo\x1b]8;;url\x1b\\ur OAuth\x1b]8;;\x07 to\x1b[0mken:\nsecret-1\n", "secret-1"},
+		{"charset", "Sign in\n", "Your \x1b(BOAuth token:\n\nsk-ant-oat01-SECRET_TOKEN_VALUE\n\nStore this token securely\n", "sk-ant-oat01-SECRET_TOKEN_VALUE"},
 		{"no marker", "Prompt\n", "\x1b]0;Your OAuth token\x07Continue: Your\x1b[1m OAuth tok", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

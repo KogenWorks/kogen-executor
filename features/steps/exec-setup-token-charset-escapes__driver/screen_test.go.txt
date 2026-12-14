@@ -1,0 +1,65 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestAcceptanceSetupTokenCharsetEscapes(t *testing.T) {
+	const label = "TestAcceptanceSetupTokenCharsetEscapes in ./executor/claudecode"
+	var input struct {
+		Stdout, Token string
+		Out           *string
+		Split         bool
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("SETUP_TOKEN_CHARSET_FIXTURE")), &input); err != nil {
+		t.Fatalf("%s: got fixture error %v, want valid JSON", label, err)
+	}
+	if input.Out == nil {
+		if got := parseSetupToken(input.Stdout); got != input.Token {
+			t.Errorf("%s: got parsed token %q, want %q", label, got, input.Token)
+		}
+		return
+	}
+	type partition struct {
+		name   string
+		chunks []string
+	}
+	cases := []partition{{"single write", []string{input.Stdout}}}
+	if input.Split {
+		i := strings.Index(input.Stdout, "\x1b(B")
+		if i < 0 {
+			t.Fatalf("%s: got no charset escape to split, want ESC ( B", label)
+		}
+		cases = []partition{
+			{"split after ESC", []string{input.Stdout[:i+1], input.Stdout[i+1:]}},
+			{"split after intermediate", []string{input.Stdout[:i+2], input.Stdout[i+2:]}},
+		}
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			var capture limitedBuffer
+			var mu sync.Mutex
+			screen := &tokenScreen{mu: &mu, out: &out, captured: &capture}
+			for i, chunk := range tc.chunks {
+				if n, err := screen.Write([]byte(chunk)); n != len(chunk) || err != nil {
+					t.Errorf("%s: write %d got (%d, %v), want (%d, nil)", label, i+1, n, err, len(chunk))
+				}
+				if got := out.String(); got != *input.Out {
+					t.Errorf("%s: got terminal output %q after write %d, want %q", label, got, i+1, *input.Out)
+				}
+			}
+			screen.flush()
+			if got := out.String(); got != *input.Out {
+				t.Errorf("%s: got terminal output %q after flush, want %q", label, got, *input.Out)
+			}
+			if got := parseSetupToken(capture.String()); got != input.Token {
+				t.Errorf("%s: got parsed token %q, want %q", label, got, input.Token)
+			}
+		})
+	}
+}
