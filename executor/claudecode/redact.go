@@ -19,6 +19,12 @@ func newRedactWriter(w io.Writer, secret, mark string) *redactWriter {
 }
 
 func (r *redactWriter) Write(p []byte) (int, error) {
+	if len(r.secret) == 0 {
+		if _, err := r.w.Write(p); err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	}
 	buf := append(r.pending, p...)
 	buf = bytes.ReplaceAll(buf, r.secret, r.mark)
 	keep := min(len(r.secret)-1, len(buf))
