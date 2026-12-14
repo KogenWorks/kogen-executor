@@ -1,0 +1,22 @@
+package antigravity
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestAntigravityNullToolErrorAcceptance(t *testing.T) {
+	events := []map[string]any{}
+	stream := strings.NewReader(os.Getenv("AGY_NULL_TOOL_ERROR_STREAM"))
+	if _, err := finalResult(stream, func(e map[string]any) { events = append(events, e) }); err != nil {
+		t.Fatalf("got stream error %v, want a valid result", err)
+	}
+	out, err := json.Marshal(events)
+	if err != nil {
+		t.Fatalf("got event encoding error %v, want JSON event list", err)
+	}
+	fmt.Printf("ANTIGRAVITY_NULL_TOOL_ERROR_EVENTS %s\n", out)
+}

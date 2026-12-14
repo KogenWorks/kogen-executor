@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -56,14 +57,39 @@ echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"one","de
 func TestStreamReadEvidence(t *testing.T) {
 	const step = `{"event":"step_update","step_update":{"step_type":"tool","state":"DONE","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"formatter.js"},"output":"1 lines, 61 bytes"}}}`
 	const result = `{"event":"result","result":{"status":"SUCCESS"}}`
-	var events []map[string]any
-	for _, raw := range []string{strings.Replace(step, "DONE", "ACTIVE", 1), strings.Replace(step, "DONE", "ERROR", 1), strings.Replace(step, "output", "error", 1), strings.Replace(step, "read_file", "other", 1), step} {
-		if _, err := finalResult(strings.NewReader(raw+"\n"+result), func(e map[string]any) { events = append(events, e) }); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(events) != 1 || events[0]["event"] != "executor_tool" || events[0]["name"] != "Read" || events[0]["denied"] != false || events[0]["result_error"] != false || events[0]["arguments"].(map[string]any)["file_path"] != "formatter.js" {
-		t.Fatal(events)
+	want := map[string]any{"event": "executor_tool", "executor": "antigravity", "name": "Read", "arguments": map[string]any{"file_path": "formatter.js"}, "denied": false, "result_error": false}
+	for _, tc := range []struct {
+		name  string
+		raw   string
+		emits bool
+	}{
+		{"omitted", step, true},
+		{"null", strings.Replace(step, `"output":`, `"error":null,"output":`, 1), true},
+		{"string", strings.Replace(step, `"output":`, `"error":"failure","output":`, 1), false},
+		{"object", strings.Replace(step, `"output":`, `"error":{},"output":`, 1), false},
+		{"false", strings.Replace(step, `"output":`, `"error":false,"output":`, 1), false},
+		{"zero", strings.Replace(step, `"output":`, `"error":0,"output":`, 1), false},
+		{"array", strings.Replace(step, `"output":`, `"error":[],"output":`, 1), false},
+		{"empty string", strings.Replace(step, `"output":`, `"error":"","output":`, 1), false},
+		{"active", strings.Replace(step, "DONE", "ACTIVE", 1), false},
+		{"error state", strings.Replace(step, "DONE", "ERROR", 1), false},
+		{"different tool", strings.Replace(step, "read_file", "other", 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var events []map[string]any
+			if _, err := finalResult(strings.NewReader(tc.raw+"\n"+result), func(e map[string]any) { events = append(events, e) }); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.emits {
+				if len(events) != 0 {
+					t.Fatalf("got events %v, want none", events)
+				}
+				return
+			}
+			if len(events) != 1 || !reflect.DeepEqual(events[0], want) {
+				t.Fatalf("got events %v, want [%v]", events, want)
+			}
+		})
 	}
 }
 

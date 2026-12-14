@@ -57,7 +57,7 @@ func finalResult(src io.Reader, emit executor.Sink) (json.RawMessage, error) {
 			return nil, executor.Fail(executor.ReasonProtocol, "invalid agy event stream")
 		}
 		step := e.Step
-		if emit != nil && e.Event == "step_update" && step.Kind == "tool" && step.State == "DONE" && step.Tool == "read_file" && step.Info.Name == step.Tool && len(step.Info.Error) == 0 && step.Info.Params.Path != "" {
+		if emit != nil && e.Event == "step_update" && step.Kind == "tool" && step.State == "DONE" && step.Tool == "read_file" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte("null"))) && step.Info.Params.Path != "" {
 			emit(map[string]any{"event": "executor_tool", "executor": executor.Antigravity, "name": "Read", "arguments": map[string]any{"file_path": step.Info.Params.Path}, "denied": false, "result_error": false})
 		}
 		if e.Event == "result" {

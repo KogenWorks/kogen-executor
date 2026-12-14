@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "executor/antigravity/stream.go": {
+        "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -57,7 +57,7 @@\n \t\t\treturn nil, executor.Fail(executor.ReasonProtocol, \"invalid agy event stream\")\n \t\t}\n \t\tstep := e.Step\n-\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && len(step.Info.Error) == 0 && step.Info.Params.Path != \"\" {\n+\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) && step.Info.Params.Path != \"\" {\n \t\t\temit(map[string]any{\"event\": \"executor_tool\", \"executor\": executor.Antigravity, \"name\": \"Read\", \"arguments\": map[string]any{\"file_path\": step.Info.Params.Path}, \"denied\": false, \"result_error\": false})\n \t\t}\n \t\tif e.Event == \"result\" {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "omit_implicit_success",
+      "scenario": "Omitted error emits Read evidence",
+      "step": "Then exec-antigravity-null-tool-error: finalResult emits exactly these sink events:",
+      "files": {
+        "executor/antigravity/stream.go": {
+          "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -57,7 +57,7 @@\n \t\t\treturn nil, executor.Fail(executor.ReasonProtocol, \"invalid agy event stream\")\n \t\t}\n \t\tstep := e.Step\n-\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) && step.Info.Params.Path != \"\" {\n+\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && bytes.Equal(step.Info.Error, []byte(\"null\")) && step.Info.Params.Path != \"\" {\n \t\t\temit(map[string]any{\"event\": \"executor_tool\", \"executor\": executor.Antigravity, \"name\": \"Read\", \"arguments\": map[string]any{\"file_path\": step.Info.Params.Path}, \"denied\": false, \"result_error\": false})\n \t\t}\n \t\tif e.Event == \"result\" {\n"
+        }
+      }
+    },
+    {
+      "name": "omit_explicit_null",
+      "scenario": "Null error emits Read evidence",
+      "step": "Then exec-antigravity-null-tool-error: finalResult emits exactly these sink events:",
+      "files": {
+        "executor/antigravity/stream.go": {
+          "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -57,7 +57,7 @@\n \t\t\treturn nil, executor.Fail(executor.ReasonProtocol, \"invalid agy event stream\")\n \t\t}\n \t\tstep := e.Step\n-\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) && step.Info.Params.Path != \"\" {\n+\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && len(step.Info.Error) == 0 && step.Info.Params.Path != \"\" {\n \t\t\temit(map[string]any{\"event\": \"executor_tool\", \"executor\": executor.Antigravity, \"name\": \"Read\", \"arguments\": map[string]any{\"file_path\": step.Info.Params.Path}, \"denied\": false, \"result_error\": false})\n \t\t}\n \t\tif e.Event == \"result\" {\n"
+        }
+      }
+    },
+    {
+      "name": "accept_error_string",
+      "scenario": "Non-null errors suppress Read evidence",
+      "step": "Then exec-antigravity-null-tool-error: finalResult emits exactly these sink events:",
+      "files": {
+        "executor/antigravity/stream.go": {
+          "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -57,7 +57,7 @@\n \t\t\treturn nil, executor.Fail(executor.ReasonProtocol, \"invalid agy event stream\")\n \t\t}\n \t\tstep := e.Step\n-\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) && step.Info.Params.Path != \"\" {\n+\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && ((len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) || step.Info.Error[0] == '\"') && step.Info.Params.Path != \"\" {\n \t\t\temit(map[string]any{\"event\": \"executor_tool\", \"executor\": executor.Antigravity, \"name\": \"Read\", \"arguments\": map[string]any{\"file_path\": step.Info.Params.Path}, \"denied\": false, \"result_error\": false})\n \t\t}\n \t\tif e.Event == \"result\" {\n"
+        }
+      }
+    },
+    {
+      "name": "accept_error_object",
+      "scenario": "Non-null errors suppress Read evidence",
+      "step": "Then exec-antigravity-null-tool-error: finalResult emits exactly these sink events:",
+      "files": {
+        "executor/antigravity/stream.go": {
+          "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -57,7 +57,7 @@\n \t\t\treturn nil, executor.Fail(executor.ReasonProtocol, \"invalid agy event stream\")\n \t\t}\n \t\tstep := e.Step\n-\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) && step.Info.Params.Path != \"\" {\n+\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && ((len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) || step.Info.Error[0] == '{') && step.Info.Params.Path != \"\" {\n \t\t\temit(map[string]any{\"event\": \"executor_tool\", \"executor\": executor.Antigravity, \"name\": \"Read\", \"arguments\": map[string]any{\"file_path\": step.Info.Params.Path}, \"denied\": false, \"result_error\": false})\n \t\t}\n \t\tif e.Event == \"result\" {\n"
+        }
+      }
+    },
+    {
+      "name": "accept_false_error",
+      "scenario": "Non-null errors suppress Read evidence",
+      "step": "Then exec-antigravity-null-tool-error: finalResult emits exactly these sink events:",
+      "files": {
+        "executor/antigravity/stream.go": {
+          "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -57,7 +57,7 @@\n \t\t\treturn nil, executor.Fail(executor.ReasonProtocol, \"invalid agy event stream\")\n \t\t}\n \t\tstep := e.Step\n-\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) && step.Info.Params.Path != \"\" {\n+\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && ((len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) || bytes.Equal(step.Info.Error, []byte(\"false\"))) && step.Info.Params.Path != \"\" {\n \t\t\temit(map[string]any{\"event\": \"executor_tool\", \"executor\": executor.Antigravity, \"name\": \"Read\", \"arguments\": map[string]any{\"file_path\": step.Info.Params.Path}, \"denied\": false, \"result_error\": false})\n \t\t}\n \t\tif e.Event == \"result\" {\n"
+        }
+      }
+    },
+    {
+      "name": "accept_zero_error",
+      "scenario": "Non-null errors suppress Read evidence",
+      "step": "Then exec-antigravity-null-tool-error: finalResult emits exactly these sink events:",
+      "files": {
+        "executor/antigravity/stream.go": {
+          "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -57,7 +57,7 @@\n \t\t\treturn nil, executor.Fail(executor.ReasonProtocol, \"invalid agy event stream\")\n \t\t}\n \t\tstep := e.Step\n-\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) && step.Info.Params.Path != \"\" {\n+\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && ((len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) || bytes.Equal(step.Info.Error, []byte(\"0\"))) && step.Info.Params.Path != \"\" {\n \t\t\temit(map[string]any{\"event\": \"executor_tool\", \"executor\": executor.Antigravity, \"name\": \"Read\", \"arguments\": map[string]any{\"file_path\": step.Info.Params.Path}, \"denied\": false, \"result_error\": false})\n \t\t}\n \t\tif e.Event == \"result\" {\n"
+        }
+      }
+    },
+    {
+      "name": "accept_error_array",
+      "scenario": "Non-null errors suppress Read evidence",
+      "step": "Then exec-antigravity-null-tool-error: finalResult emits exactly these sink events:",
+      "files": {
+        "executor/antigravity/stream.go": {
+          "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -57,7 +57,7 @@\n \t\t\treturn nil, executor.Fail(executor.ReasonProtocol, \"invalid agy event stream\")\n \t\t}\n \t\tstep := e.Step\n-\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) && step.Info.Params.Path != \"\" {\n+\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && ((len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) || step.Info.Error[0] == '[') && step.Info.Params.Path != \"\" {\n \t\t\temit(map[string]any{\"event\": \"executor_tool\", \"executor\": executor.Antigravity, \"name\": \"Read\", \"arguments\": map[string]any{\"file_path\": step.Info.Params.Path}, \"denied\": false, \"result_error\": false})\n \t\t}\n \t\tif e.Event == \"result\" {\n"
+        }
+      }
+    }
+  ]
+}
