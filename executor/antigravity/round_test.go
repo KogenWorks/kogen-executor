@@ -26,8 +26,12 @@ func TestRoundOutput(t *testing.T) {
 	}{
 		{` {"ending":"no_call","usage":{"input":1,"cached":2,"output":3}} `, executor.RoleReview, true, true, executor.EndNoCall},
 		{`{"usage":{"input":1,"output":3}}`, executor.RoleShape, true, false, executor.EndFinish},
-		{`[1,2]`, executor.RoleBuild, true, false, executor.EndFinish},
-		{`null`, executor.RoleReview, true, false, executor.EndFinish},
+		{`{}`, executor.RoleBuild, true, false, executor.EndFinish},
+		{`[1,2]`, executor.RoleBuild, false, false, ""},
+		{`null`, executor.RoleReview, false, false, ""},
+		{`"text"`, executor.RoleReview, false, false, ""},
+		{`42`, executor.RoleReview, false, false, ""},
+		{`true`, executor.RoleReview, false, false, ""},
 		{`{} extra`, executor.RoleReview, false, false, ""},
 		{``, executor.RoleReview, false, false, ""},
 	}
@@ -42,7 +46,7 @@ func TestRoundOutput(t *testing.T) {
 			if !c.valid {
 				e, ok := sys.AsError(err)
 				if !ok || e.Reason != executor.ReasonProtocol {
-					t.Fatalf("error %v", err)
+					t.Fatalf("error got %v, want protocol", err)
 				}
 				return
 			}

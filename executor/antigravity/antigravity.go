@@ -155,6 +155,9 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	if !json.Valid(data) {
 		return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "agy output is not valid JSON")
 	}
+	if data[0] != '{' {
+		return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "agy output is not a JSON object")
+	}
 	result := executor.RoundResult{Ending: executor.EndFinish, Handle: s.handle, Usage: executor.Usage{State: executor.UsageUnknown, Source: executor.UsageNone}}
 	if s.task.Role != executor.RoleBuild {
 		result.Structured = append(json.RawMessage(nil), data...)
