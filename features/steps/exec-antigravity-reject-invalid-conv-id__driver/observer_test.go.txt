@@ -1,0 +1,76 @@
+package antigravity
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-loop/sys"
+)
+
+func TestConversationIDAcceptance(t *testing.T) {
+	var input struct {
+		IDs   []string
+		Prior *struct {
+			ID     string
+			Counts [4]int
+		}
+		Counts [4]int
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("AGY_ID_OBSERVER_INPUT")), &input); err != nil {
+		t.Fatalf("observer input got %v, want valid JSON", err)
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then printf '1.2\\n'; exit 0; fi\nprintf '%s\\n' \"$AGY_ID_OBSERVER_EVENT\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0755); err != nil {
+		t.Fatalf("write fake agy got %v, want success", err)
+	}
+	t.Setenv("PATH", bin)
+	ctx := context.Background()
+	var reports []map[string]any
+	for _, id := range input.IDs {
+		started, err := New().Start(ctx, executor.Task{Role: executor.RoleShape, Root: bin, Schema: json.RawMessage(`{}`)}, nil)
+		if err != nil {
+			t.Fatalf("start got %v, want success", err)
+		}
+		s := started.(*session)
+		if input.Prior != nil {
+			setIDObserverEvent(t, input.Prior.ID, input.Prior.Counts)
+			if _, err := s.Round(ctx, executor.Input{}); err != nil {
+				t.Fatalf("prior round got %v, want success", err)
+			}
+		}
+		setIDObserverEvent(t, id, input.Counts)
+		r, err := s.Round(ctx, executor.Input{Feedback: "Continue"})
+		var reason any
+		if e, ok := sys.AsError(err); ok && e.Class == "executor" {
+			reason = e.Reason
+		} else if err != nil {
+			reason = err.Error()
+		}
+		u := r.Usage
+		reports = append(reports, map[string]any{
+			"id": id, "reason": reason, "conversation": s.conversation,
+			"totals": [4]*int{s.totals.Input, s.totals.Output, s.totals.Cached, s.totals.Reasoning},
+			"usage":  []any{u.Input, u.Output, u.Cached, u.Reasoning, u.State, u.Source},
+		})
+	}
+	data, err := json.Marshal(reports)
+	if err != nil {
+		t.Fatalf("encode observation got %v, want success", err)
+	}
+	fmt.Printf("AGY_ID_REPORT %s\n", data)
+}
+
+func setIDObserverEvent(t *testing.T, id string, counts [4]int) {
+	t.Helper()
+	encoded, err := json.Marshal(id)
+	if err != nil {
+		t.Fatalf("encode conversation ID got %v, want success", err)
+	}
+	t.Setenv("AGY_ID_OBSERVER_EVENT", fmt.Sprintf(`{"event":"result","result":{"status":"SUCCESS","conversation_id":%s,"structured_output":{},"usage":{"input_tokens":%d,"output_tokens":%d,"cache_read_tokens":%d,"thinking_tokens":%d}}}`, encoded, counts[0], counts[1], counts[2], counts[3]))
+}

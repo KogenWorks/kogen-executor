@@ -1,0 +1,84 @@
+{
+  "correct": {
+    "files": {
+      "executor/antigravity/submission.go": {
+        "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -61,7 +61,7 @@\n \tif env.Status != \"SUCCESS\" {\n \t\treturn r, executor.Fail(executor.ReasonFailed, \"agy did not finish successfully\")\n \t}\n-\tif env.ID == \"\" || (s.conversation != \"\" && s.conversation != env.ID) {\n+\tif !validConversationID(env.ID) || (s.conversation != \"\" && s.conversation != env.ID) {\n \t\treturn r, executor.Fail(executor.ReasonProtocol, \"agy conversation id missing or changed\")\n \t}\n \tvar obj map[string]json.RawMessage\n"
+      },
+      "executor/antigravity/question.go": {
+        "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -29,6 +29,10 @@\n \treturn questionTask{t.Root, t.Model, t.Effort, t.RunID, sha256.Sum256(t.Schema)}\n }\n \n+func validConversationID(id string) bool {\n+\treturn id != \"\" && !strings.HasPrefix(id, \"-\") && !strings.ContainsAny(id, \" \\t\\r\\n\\x00\")\n+}\n+\n func (q questionCheckpoint) valid(t executor.Task) bool {\n \tif t.Role != executor.RoleShape || t.Root == \"\" || t.Model == \"\" || t.RunID == \"\" || !json.Valid(t.Schema) || q.Task != bindQuestion(t) {\n \t\treturn false\n@@ -37,7 +41,7 @@\n \tif h.Role != executor.RoleShape || h.Executor != executor.Antigravity || h.SessionID == \"\" || h.Resume != executor.ResumeNone || h.Version == \"\" || h.Version == \"agy unknown\" {\n \t\treturn false\n \t}\n-\tif q.Conversation == \"\" || strings.HasPrefix(q.Conversation, \"-\") || strings.ContainsAny(q.Conversation, \" \\t\\r\\n\\x00\") || q.Totals == nil {\n+\tif !validConversationID(q.Conversation) || q.Totals == nil {\n \t\treturn false\n \t}\n \tfor _, n := range []*int{q.Totals.Input, q.Totals.Output, q.Totals.Cached, q.Totals.Reasoning} {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "accepts a leading dash",
+      "scenario": "Only valid IDs establish a conversation",
+      "step": "Then exec-antigravity-reject-invalid-conv-id: the rounds report these reasons and states:",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -30,7 +30,7 @@\n }\n \n func validConversationID(id string) bool {\n-\treturn id != \"\" && !strings.HasPrefix(id, \"-\") && !strings.ContainsAny(id, \" \\t\\r\\n\\x00\")\n+\treturn id != \"\" && !strings.ContainsAny(id, \" \\t\\r\\n\\x00\")\n }\n \n func (q questionCheckpoint) valid(t executor.Task) bool {\n"
+        }
+      }
+    },
+    {
+      "name": "accepts whitespace in a conversation ID",
+      "scenario": "Only valid IDs establish a conversation",
+      "step": "Then exec-antigravity-reject-invalid-conv-id: the rounds report these reasons and states:",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -30,7 +30,7 @@\n }\n \n func validConversationID(id string) bool {\n-\treturn id != \"\" && !strings.HasPrefix(id, \"-\") && !strings.ContainsAny(id, \" \\t\\r\\n\\x00\")\n+\treturn id != \"\" && !strings.HasPrefix(id, \"-\") && !strings.ContainsAny(id, \"\\x00\")\n }\n \n func (q questionCheckpoint) valid(t executor.Task) bool {\n"
+        }
+      }
+    },
+    {
+      "name": "accepts NUL in a conversation ID",
+      "scenario": "Only valid IDs establish a conversation",
+      "step": "Then exec-antigravity-reject-invalid-conv-id: the rounds report these reasons and states:",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -30,7 +30,7 @@\n }\n \n func validConversationID(id string) bool {\n-\treturn id != \"\" && !strings.HasPrefix(id, \"-\") && !strings.ContainsAny(id, \" \\t\\r\\n\\x00\")\n+\treturn id != \"\" && !strings.HasPrefix(id, \"-\") && !strings.ContainsAny(id, \" \\t\\r\\n\")\n }\n \n func (q questionCheckpoint) valid(t executor.Task) bool {\n"
+        }
+      }
+    },
+    {
+      "name": "rejection overwrites the conversation",
+      "scenario": "A rejected continuation keeps the last accepted baseline",
+      "step": "Then exec-antigravity-reject-invalid-conv-id: the rounds report these reasons and states:",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -62,6 +62,7 @@\n \t\treturn r, executor.Fail(executor.ReasonFailed, \"agy did not finish successfully\")\n \t}\n \tif !validConversationID(env.ID) || (s.conversation != \"\" && s.conversation != env.ID) {\n+\t\ts.conversation = env.ID\n \t\treturn r, executor.Fail(executor.ReasonProtocol, \"agy conversation id missing or changed\")\n \t}\n \tvar obj map[string]json.RawMessage\n"
+        }
+      }
+    },
+    {
+      "name": "rejection advances cumulative usage totals",
+      "scenario": "A rejected continuation keeps the last accepted baseline",
+      "step": "Then exec-antigravity-reject-invalid-conv-id: the rounds report these reasons and states:",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -62,6 +62,7 @@\n \t\treturn r, executor.Fail(executor.ReasonFailed, \"agy did not finish successfully\")\n \t}\n \tif !validConversationID(env.ID) || (s.conversation != \"\" && s.conversation != env.ID) {\n+\t\ts.totals = env.Usage\n \t\treturn r, executor.Fail(executor.ReasonProtocol, \"agy conversation id missing or changed\")\n \t}\n \tvar obj map[string]json.RawMessage\n"
+        }
+      }
+    },
+    {
+      "name": "rejection discards parsed usage",
+      "scenario": "Only valid IDs establish a conversation",
+      "step": "Then exec-antigravity-reject-invalid-conv-id: the rounds report these reasons and states:",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -62,7 +62,7 @@\n \t\treturn r, executor.Fail(executor.ReasonFailed, \"agy did not finish successfully\")\n \t}\n \tif !validConversationID(env.ID) || (s.conversation != \"\" && s.conversation != env.ID) {\n-\t\treturn r, executor.Fail(executor.ReasonProtocol, \"agy conversation id missing or changed\")\n+\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"agy conversation id missing or changed\")\n \t}\n \tvar obj map[string]json.RawMessage\n \tif json.Unmarshal(env.Object, &obj) != nil || obj == nil {\n"
+        }
+      }
+    },
+    {
+      "name": "rejects dashes inside otherwise valid IDs",
+      "scenario": "Only valid IDs establish a conversation",
+      "step": "Then exec-antigravity-reject-invalid-conv-id: the rounds report these reasons and states:",
+      "files": {
+        "executor/antigravity/question.go": {
+          "patch": "--- a/executor/antigravity/question.go\n+++ b/executor/antigravity/question.go\n@@ -30,7 +30,7 @@\n }\n \n func validConversationID(id string) bool {\n-\treturn id != \"\" && !strings.HasPrefix(id, \"-\") && !strings.ContainsAny(id, \" \\t\\r\\n\\x00\")\n+\treturn id != \"\" && !strings.Contains(id, \"-\") && !strings.ContainsAny(id, \" \\t\\r\\n\\x00\")\n }\n \n func (q questionCheckpoint) valid(t executor.Task) bool {\n"
+        }
+      }
+    }
+  ]
+}

@@ -1,9 +1,13 @@
 package antigravity
 
 import (
-	"github.com/KogenAI/kogen-executor/executor"
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-loop/sys"
 )
 
 func TestSubmission(t *testing.T) {
@@ -49,5 +53,55 @@ func TestContinuationUsage(t *testing.T) {
 	u = round(`{"cache_read_tokens":333333}`)
 	if u.Cached != nil || u.State != executor.UsageUnknown {
 		t.Fatal(u)
+	}
+}
+
+func TestSubmissionInvalidConversationID(t *testing.T) {
+	cases := []struct{ name, id string }{
+		{"empty", ""}, {"dash", "-flag"}, {"space", "conv id"},
+		{"tab", "conv\tid"}, {"carriage return", "conv\rid"},
+		{"newline", "conv\nid"}, {"nul", "conv\x00id"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, established := range []bool{false, true} {
+				t.Run(map[bool]string{false: "fresh", true: "continuation"}[established], func(t *testing.T) {
+					var s session
+					if established {
+						_, err := s.submission([]byte(`{"status":"SUCCESS","conversation_id":"conv-id","structured_output":{},"usage":{"input_tokens":20,"output_tokens":7,"cache_read_tokens":3,"thinking_tokens":0}}`))
+						if err != nil {
+							t.Fatal(err)
+						}
+					}
+					previousConversation, previousTotals := s.conversation, s.totals
+					id, err := json.Marshal(tc.id)
+					if err != nil {
+						t.Fatal(err)
+					}
+					payload := `{"status":"SUCCESS","conversation_id":` + string(id) + `,"structured_output":{},"usage":{"input_tokens":30,"output_tokens":11,"cache_read_tokens":5,"thinking_tokens":1}}`
+					r, err := s.submission([]byte(payload))
+					e, ok := sys.AsError(err)
+					if !ok || e.Reason != executor.ReasonProtocol {
+						t.Fatalf("error got %v, want protocol", err)
+					}
+					if s.conversation != previousConversation || !reflect.DeepEqual(s.totals, previousTotals) {
+						t.Fatalf("state got %q %+v, want %q %+v", s.conversation, s.totals, previousConversation, previousTotals)
+					}
+					want := [4]int{30, 11, 5, 1}
+					if established {
+						want = [4]int{10, 4, 2, 1}
+					}
+					got := []*int{r.Usage.Input, r.Usage.Output, r.Usage.Cached, r.Usage.Reasoning}
+					for i, n := range got {
+						if n == nil || *n != want[i] {
+							t.Errorf("usage[%d] got %v, want %d", i, n, want[i])
+						}
+					}
+					if r.Usage.State != executor.UsageComplete || r.Usage.Source != executor.UsageHarness {
+						t.Errorf("usage got %+v, want complete harness", r.Usage)
+					}
+				})
+			}
+		})
 	}
 }
