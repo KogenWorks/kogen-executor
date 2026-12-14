@@ -144,6 +144,27 @@ func TestToolArgumentsRedactionRules(t *testing.T) {
 	}
 }
 
+func TestRedactDottedSecretNames(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, input, want string
+	}{
+		{"api assignment", "api.key=mysecretvalue", "api.key=[redacted]"},
+		{"private assignment", "private.key=secret", "private.key=[redacted]"},
+		{"access assignment", "access.key=secret", "access.key=[redacted]"},
+		{"option", "--api.key mysecretvalue", "--api.key [redacted]"},
+		{"pair", "api.key: mysecretvalue", "api.key: [redacted]"},
+		{"no prefix", "no.token=publicval", "no.token=publicval"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := redactSecrets(tc.input, nil); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestToolArgumentsNonsecretNames(t *testing.T) {
 	t.Parallel()
 	for _, suffix := range []string{"FILE", "PATH", "STDIN", "LIMIT", "COUNT", "LENGTH", "SIZE", "NAME", "HELPER", "TTL", "MAX", "MIN"} {

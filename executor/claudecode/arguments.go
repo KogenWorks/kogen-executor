@@ -121,7 +121,7 @@ const argValue = `\$'(?:\\.|[^'\\])*'|\\"(?:\\.|[^"\\])*\\"|\\'(?:\\.|[^'\\])*\\
 
 var (
 	reHeader     = regexp.MustCompile(`(?i)(?:^|\s)(?:-H\s+|--header(?:\s+|=))(?:"[A-Za-z0-9_-]+:(?:\\[\s\S]|[^"\\])*(?:(")|\\?\z)|'[A-Za-z0-9_-]+:[^'\r\n]*')`)
-	rePair       = regexp.MustCompile(`(?i)(["']?[A-Za-z0-9_-]+["']?)(\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[redacted\][^\s,;}\]"']*|[^\s,;}\]"']+)`)
+	rePair       = regexp.MustCompile(`(?i)(["']?[A-Za-z0-9_.-]+["']?)(\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[redacted\][^\s,;}\]"']*|[^\s,;}\]"']+)`)
 	reBasicAuth  = regexp.MustCompile(`(^|\s)(?:-u\s+|--user(?:\s+|=))(?:"[^":]*:(?:\\.|[^"\\])*"|'[^':]*:[^']*'|[^\s:'"]*:[^\s'";&|()<>]+)`)
 	reProxyAuth  = regexp.MustCompile(`(^|\s)(?:-U|--proxy-user)(?:\s+|=)(?:"(?:\\[^:]|\\|[^"\\:])*:(?:\\.|[^"\\])*"|'(?:\\[^:]|\\|[^'\\:])*:(?:\\.|[^'\\])*'|[^\s:'"]*:[^\s'";&|()<>]*)`)
 	rePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\z)`)
@@ -132,7 +132,7 @@ var (
 		`|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
 	reCookie      = regexp.MustCompile(`(?i)(^|[\s"'])((?:Set-)?Cookie:[ \t]*)`)
 	reAssignValue = regexp.MustCompile(`^(?:` + argValue + `)`)
-	reOption      = regexp.MustCompile(`(^|\s)(--?[A-Za-z0-9_][A-Za-z0-9_-]*)(\s+)(?:` + argValue + `)`)
+	reOption      = regexp.MustCompile(`(^|\s)(--?[A-Za-z0-9_][A-Za-z0-9_.-]*)(\s+)(?:` + argValue + `)`)
 )
 
 // secretEnvValues are the values of the secret-named NAME=VALUE entries of env that are long
@@ -315,7 +315,7 @@ func redactCookies(s string) string {
 }
 
 func isNameByte(c byte) bool {
-	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-'
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.'
 }
 
 // replaceMatches replaces every match of re in s by fn(s, submatch indexes).
