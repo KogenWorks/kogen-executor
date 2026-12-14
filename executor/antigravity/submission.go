@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+	"unicode"
 
 	"github.com/KogenAI/kogen-executor/executor"
 )
@@ -63,7 +64,7 @@ func (s *session) submission(data []byte) (executor.RoundResult, error) {
 	if env.Status != "SUCCESS" {
 		return r, executor.Fail(executor.ReasonFailed, "agy did not finish successfully")
 	}
-	if env.ID == "" || strings.HasPrefix(env.ID, "-") || strings.ContainsAny(env.ID, " \t\r\n\x00") || (s.conversation != "" && s.conversation != env.ID) {
+	if env.ID == "" || strings.HasPrefix(env.ID, "-") || strings.IndexFunc(env.ID, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 || (s.conversation != "" && s.conversation != env.ID) {
 		return r, executor.Fail(executor.ReasonProtocol, "agy conversation id missing or changed")
 	}
 	var obj map[string]json.RawMessage

@@ -80,6 +80,9 @@ func TestSubmissionInvalidConversationID(t *testing.T) {
 		{"empty", ""}, {"dash", "-flag"}, {"space", "conv id"},
 		{"tab", "conv\tid"}, {"carriage return", "conv\rid"},
 		{"newline", "conv\nid"}, {"nul", "conv\x00id"},
+		{"escape", "conv\x1b[31m"}, {"vertical tab", "conv\vid"},
+		{"form feed", "conv\fid"}, {"delete", "conv\x7fid"},
+		{"non-breaking space", "conv\u00a01"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,8 +103,8 @@ func TestSubmissionInvalidConversationID(t *testing.T) {
 					payload := `{"status":"SUCCESS","conversation_id":` + string(id) + `,"structured_output":{},"usage":{"input_tokens":30,"output_tokens":11,"cache_read_tokens":5,"thinking_tokens":1}}`
 					r, err := s.submission([]byte(payload))
 					e, ok := sys.AsError(err)
-					if !ok || e.Reason != executor.ReasonProtocol {
-						t.Fatalf("error got %v, want protocol", err)
+					if !ok || e.Reason != executor.ReasonProtocol || e.Detail != "agy conversation id missing or changed" {
+						t.Fatalf("error got %v, want protocol: agy conversation id missing or changed", err)
 					}
 					if s.conversation != previousConversation || !reflect.DeepEqual(s.totals, previousTotals) {
 						t.Fatalf("state got %q %+v, want %q %+v", s.conversation, s.totals, previousConversation, previousTotals)

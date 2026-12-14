@@ -1,0 +1,49 @@
+package antigravity
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-loop/sys"
+)
+
+func TestSubmissionControlCharsAcceptance(t *testing.T) {
+	var input []struct{ Prior, ID string }
+	if err := json.Unmarshal([]byte(os.Getenv("AGY_SUBMISSION_ID_CASES")), &input); err != nil {
+		t.Fatalf("TestSubmissionControlCharsAcceptance input: got %v, want valid JSON cases", err)
+	}
+	out := make([]map[string]any, 0, len(input))
+	for _, tc := range input {
+		s := session{task: executor.Task{Role: executor.RoleReview}}
+		if tc.Prior != "" {
+			if _, err := s.submission(controlCharsEnvelope(t, tc.Prior)); err != nil {
+				t.Fatalf("TestSubmissionControlCharsAcceptance prior %q: got %v, want success", tc.Prior, err)
+			}
+		}
+		r, err := s.submission(controlCharsEnvelope(t, tc.ID))
+		var reason, detail any
+		if e, ok := sys.AsError(err); ok && e.Class == "executor" {
+			reason, detail = e.Reason, e.Detail
+		} else if err != nil {
+			reason, detail = "unexpected error", err.Error()
+		}
+		out = append(out, map[string]any{"reason": reason, "detail": detail, "conversation": s.conversation, "structured": r.Structured})
+	}
+	data, err := json.Marshal(out)
+	if err != nil {
+		t.Fatalf("TestSubmissionControlCharsAcceptance report: got %v, want valid JSON", err)
+	}
+	fmt.Printf("AGY_SUBMISSION_ID %s\n", data)
+}
+
+func controlCharsEnvelope(t *testing.T, id string) []byte {
+	t.Helper()
+	encoded, err := json.Marshal(id)
+	if err != nil {
+		t.Fatalf("TestSubmissionControlCharsAcceptance encode ID: got %v, want valid JSON", err)
+	}
+	return []byte(`{"status":"SUCCESS","conversation_id":` + string(encoded) + `,"structured_output":{"verdict":"approve"}}`)
+}
