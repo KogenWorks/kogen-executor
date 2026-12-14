@@ -48,7 +48,7 @@ echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"one","de
 		Message struct{ Role, Content string }
 	}
 	b, err := os.ReadFile(filepath.Join(root, "stdin.json"))
-	if err != nil || json.Unmarshal(b, &v) != nil || v.Event != "user" || v.Message.Role != "user" || !strings.Contains(v.Message.Content, prompt) || strings.Count(string(b), "\n") != 1 {
+	if err != nil || json.Unmarshal(b, &v) != nil || v.Event != "user" || v.Message.Role != "user" || !strings.Contains(v.Message.Content, "Do not load skills") || !strings.Contains(v.Message.Content, prompt) || strings.Count(string(b), "\n") != 1 {
 		t.Fatal("prompt not delivered intact")
 	}
 }
