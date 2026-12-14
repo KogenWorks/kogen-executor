@@ -1,0 +1,54 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestExecHookDanglingDirSymlinkAcceptance(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	must(err)
+	for _, dir := range []string{"deep/sub", "deep/protected"} {
+		must(os.MkdirAll(filepath.Join(root, dir), 0o700))
+	}
+	for _, link := range []struct{ name, target string }{
+		{"link", "deep/sub"},
+		{"deep/sub/escape", "../protected/new.txt"},
+		{"absolute", filepath.Join(root, "deep/protected/new.txt")},
+		{"loop", "loop"},
+	} {
+		must(os.Symlink(link.target, filepath.Join(root, link.name)))
+	}
+	var input []struct{ Operation, Path, Protected string }
+	must(json.Unmarshal([]byte(os.Getenv("KOGEN_DANGLING_INPUT")), &input))
+	type result struct {
+		Resolved string `json:"resolved"`
+		Allow    *bool  `json:"allow"`
+	}
+	results := make([]result, 0, len(input))
+	for _, row := range input {
+		switch row.Operation {
+		case "resolveReal":
+			results = append(results, result{Resolved: resolveReal(filepath.Join(root, row.Path))})
+		case "decide":
+			allow, _, resolved := decide(policy{Root: root, Protected: []string{row.Protected}}, root, row.Path)
+			results = append(results, result{Resolved: resolved, Allow: &allow})
+		default:
+			t.Fatalf("got operation %q, want resolveReal or decide", row.Operation)
+		}
+	}
+	output, err := json.Marshal(struct {
+		Root    string   `json:"root"`
+		Results []result `json:"results"`
+	}{root, results})
+	must(err)
+	must(os.WriteFile(os.Getenv("KOGEN_DANGLING_OUTPUT"), output, 0o600))
+}

@@ -1,0 +1,71 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/hook.go": {
+        "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -322,7 +322,11 @@\n \t\t\treturn p\n \t\t}\n \t\tif !filepath.IsAbs(t) {\n-\t\t\tt = filepath.Join(filepath.Dir(existing), t)\n+\t\t\tparent, err := filepath.EvalSymlinks(filepath.Dir(existing))\n+\t\t\tif err != nil {\n+\t\t\t\treturn p\n+\t\t\t}\n+\t\t\tt = filepath.Join(parent, t)\n \t\t}\n \t\tp = filepath.Join(t, rest)\n \t}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Join a relative dangling target against the lexical parent",
+      "scenario": "Relative dangling symlinks inside symlinked directories resolve from the real parent directory. Update the `resolveReal` function in `/home/lanes/work.noindex/loops/kogen-executor/executor/claudecode/hook.go` to resolve the parent directory with `filepath.EvalSymlinks` before joining a relative dangling target.",
+      "step": "Then exec-hook-dangling-dir-symlink: the hook returns these results:",
+      "files": {
+        "executor/claudecode/hook.go": {
+          "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -322,11 +322,7 @@\n \t\t\treturn p\n \t\t}\n \t\tif !filepath.IsAbs(t) {\n-\t\t\tparent, err := filepath.EvalSymlinks(filepath.Dir(existing))\n-\t\t\tif err != nil {\n-\t\t\t\treturn p\n-\t\t\t}\n-\t\t\tt = filepath.Join(parent, t)\n+\t\t\tt = filepath.Join(filepath.Dir(existing), t)\n \t\t}\n \t\tp = filepath.Join(t, rest)\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Keep correct resolution but check protection only against the lexical path",
+      "scenario": "Protected writes through the relative dangling symlink are denied. Create a unit test in `/home/lanes/work.noindex/loops/kogen-executor/executor/claudecode` that calls `decide` for `link/escape` with `deep/protected` protected.",
+      "step": "Then exec-hook-dangling-dir-symlink: the hook returns these results:",
+      "files": {
+        "executor/claudecode/hook.go": {
+          "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -203,10 +203,8 @@\n \tfor _, p := range pol.Protected {\n \t\tlp := filepath.Join(root, filepath.FromSlash(p))\n \t\tfor _, pv := range []string{lp, resolveReal(lp)} {\n-\t\t\tfor _, t := range targets {\n-\t\t\t\tif within(pv, t) {\n-\t\t\t\t\treturn false, \"this is a protected path (\" + filepath.ToSlash(p) + \")\", resolved\n-\t\t\t\t}\n+\t\t\tif within(pv, lexical) {\n+\t\t\t\treturn false, \"this is a protected path (\" + filepath.ToSlash(p) + \")\", resolved\n \t\t\t}\n \t\t}\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Follow relative dangling links only under an aliased parent",
+      "scenario": "Symlink resolution regression cases pass. Create unit tests in `/home/lanes/work.noindex/loops/kogen-executor/executor/claudecode` for relative and absolute dangling symlinks, non-existent paths, and symlink loops.",
+      "step": "Then exec-hook-dangling-dir-symlink: the hook returns these results:",
+      "files": {
+        "executor/claudecode/hook.go": {
+          "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -323,7 +323,7 @@\n \t\t}\n \t\tif !filepath.IsAbs(t) {\n \t\t\tparent, err := filepath.EvalSymlinks(filepath.Dir(existing))\n-\t\t\tif err != nil {\n+\t\t\tif err != nil || parent == filepath.Dir(existing) {\n \t\t\t\treturn p\n \t\t\t}\n \t\t\tt = filepath.Join(parent, t)\n"
+        }
+      }
+    },
+    {
+      "name": "Do not follow absolute dangling targets",
+      "scenario": "Symlink resolution regression cases pass. Create unit tests in `/home/lanes/work.noindex/loops/kogen-executor/executor/claudecode` for relative and absolute dangling symlinks, non-existent paths, and symlink loops.",
+      "step": "Then exec-hook-dangling-dir-symlink: the hook returns these results:",
+      "files": {
+        "executor/claudecode/hook.go": {
+          "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -327,6 +327,8 @@\n \t\t\t\treturn p\n \t\t\t}\n \t\t\tt = filepath.Join(parent, t)\n+\t\t} else {\n+\t\t\treturn p\n \t\t}\n \t\tp = filepath.Join(t, rest)\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Do not resolve the existing symlink prefix of a missing path",
+      "scenario": "Symlink resolution regression cases pass. Create unit tests in `/home/lanes/work.noindex/loops/kogen-executor/executor/claudecode` for relative and absolute dangling symlinks, non-existent paths, and symlink loops.",
+      "step": "Then exec-hook-dangling-dir-symlink: the hook returns these results:",
+      "files": {
+        "executor/claudecode/hook.go": {
+          "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -311,6 +311,9 @@\n \t\t}\n \t\tr, err := filepath.EvalSymlinks(existing)\n \t\tif err == nil {\n+\t\t\tif rest != \"\" && r != existing {\n+\t\t\t\treturn p\n+\t\t\t}\n \t\t\treturn filepath.Join(r, rest)\n \t\t}\n \t\tfi, lerr := os.Lstat(existing)\n"
+        }
+      }
+    },
+    {
+      "name": "Return an empty path for a symlink loop",
+      "scenario": "Symlink resolution regression cases pass. Create unit tests in `/home/lanes/work.noindex/loops/kogen-executor/executor/claudecode` for relative and absolute dangling symlinks, non-existent paths, and symlink loops.",
+      "step": "Then exec-hook-dangling-dir-symlink: the hook returns these results:",
+      "files": {
+        "executor/claudecode/hook.go": {
+          "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -330,7 +330,7 @@\n \t\t}\n \t\tp = filepath.Join(t, rest)\n \t}\n-\treturn p\n+\treturn \"\"\n }\n \n // within reports whether target is base or below it. Components compare case-insensitively\n"
+        }
+      }
+    }
+  ]
+}

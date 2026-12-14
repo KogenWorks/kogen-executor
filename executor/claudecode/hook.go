@@ -322,7 +322,11 @@ func resolveReal(p string) string {
 			return p
 		}
 		if !filepath.IsAbs(t) {
-			t = filepath.Join(filepath.Dir(existing), t)
+			parent, err := filepath.EvalSymlinks(filepath.Dir(existing))
+			if err != nil {
+				return p
+			}
+			t = filepath.Join(parent, t)
 		}
 		p = filepath.Join(t, rest)
 	}
