@@ -182,7 +182,7 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 		}
 		_ = json.Unmarshal(fields["usage"], &rawUsage)
 		for _, n := range []json.RawMessage{rawUsage.Input, rawUsage.Cached, rawUsage.Output} {
-			if len(n) > 0 && n[0] == '-' && strings.ContainsAny(strings.SplitN(string(n), "eE", 2)[0], "123456789") {
+			if len(n) > 0 && n[0] == '-' && strings.ContainsAny(strings.FieldsFunc(string(n), func(r rune) bool { return r == 'e' || r == 'E' })[0], "123456789") {
 				return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "negative agy usage")
 			}
 		}
