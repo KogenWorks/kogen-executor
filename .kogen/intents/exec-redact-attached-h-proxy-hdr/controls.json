@@ -1,0 +1,71 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/arguments.go": {
+        "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -120,7 +120,7 @@\n const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"(?:\\\\.|[^\"\\\\])*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n \n var (\n-\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s+|--header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n+\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s*|--(?:proxy-)?header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_.-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s*|--user(?:\\s+|=))(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U(?:\\s+|=)?|--proxy-user(?:\\s+|=))(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "leak attached double-quoted credentials",
+      "scenario": "Attached double-quoted short headers",
+      "step": "Then exec-redact-attached-h-proxy-hdr: each command returns the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -161,6 +161,9 @@\n \ts = reURLAuth.ReplaceAllString(s, \"${1}\"+redactMark+\"${2}\")\n \ts = replaceMatches(reHeader, s, func(s string, m []int) string {\n \t\tmatch := s[m[0]:m[1]]\n+\t\tif strings.HasPrefix(strings.TrimSpace(match), \"-H\\\"\") {\n+\t\t\treturn match\n+\t\t}\n \t\tcolon := strings.IndexByte(match, ':')\n \t\tquote := strings.IndexAny(match, \"\\\"'\")\n \t\trawName := match[quote+1 : colon]\n"
+        }
+      }
+    },
+    {
+      "name": "leak attached single-quoted credentials",
+      "scenario": "Attached single-quoted short headers",
+      "step": "Then exec-redact-attached-h-proxy-hdr: each command returns the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -161,6 +161,9 @@\n \ts = reURLAuth.ReplaceAllString(s, \"${1}\"+redactMark+\"${2}\")\n \ts = replaceMatches(reHeader, s, func(s string, m []int) string {\n \t\tmatch := s[m[0]:m[1]]\n+\t\tif strings.HasPrefix(strings.TrimSpace(match), \"-H'\") {\n+\t\t\treturn match\n+\t\t}\n \t\tcolon := strings.IndexByte(match, ':')\n \t\tquote := strings.IndexAny(match, \"\\\"'\")\n \t\trawName := match[quote+1 : colon]\n"
+        }
+      }
+    },
+    {
+      "name": "leak space-separated proxy credentials",
+      "scenario": "Space-separated proxy headers",
+      "step": "Then exec-redact-attached-h-proxy-hdr: each command returns the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -120,7 +120,7 @@\n const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"(?:\\\\.|[^\"\\\\])*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n \n var (\n-\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s*|--(?:proxy-)?header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n+\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s*|--header(?:\\s+|=)|--proxy-header=)(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_.-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s*|--user(?:\\s+|=))(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U(?:\\s+|=)?|--proxy-user(?:\\s+|=))(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n"
+        }
+      }
+    },
+    {
+      "name": "leak equals-separated proxy credentials",
+      "scenario": "Equals-separated proxy headers",
+      "step": "Then exec-redact-attached-h-proxy-hdr: each command returns the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -120,7 +120,7 @@\n const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"(?:\\\\.|[^\"\\\\])*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n \n var (\n-\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s*|--(?:proxy-)?header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n+\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s*|--header(?:\\s+|=)|--proxy-header\\s+)(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_.-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u\\s*|--user(?:\\s+|=))(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U(?:\\s+|=)?|--proxy-user(?:\\s+|=))(?:\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n"
+        }
+      }
+    },
+    {
+      "name": "mask non-sensitive attached short headers",
+      "scenario": "Attached double-quoted short headers",
+      "step": "Then exec-redact-attached-h-proxy-hdr: each command returns the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -174,7 +174,9 @@\n \t\t\tstart++\n \t\t}\n \t\tif name != \"COOKIE\" && name != \"SET-COOKIE\" && !strings.Contains(name, \"KEY\") && !strings.Contains(name, \"TOKEN\") && !strings.Contains(name, \"SECRET\") && !strings.Contains(name, \"AUTH\") && !secretNamed(rawName, match[start:end]) {\n-\t\t\treturn match\n+\t\t\tif !strings.HasPrefix(strings.TrimSpace(match), \"-H\\\"\") {\n+\t\t\t\treturn match\n+\t\t\t}\n \t\t}\n \t\treturn match[:start] + redactMark + match[end:]\n \t})\n"
+        }
+      }
+    },
+    {
+      "name": "mask non-sensitive proxy headers",
+      "scenario": "Equals-separated proxy headers",
+      "step": "Then exec-redact-attached-h-proxy-hdr: each command returns the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -174,7 +174,9 @@\n \t\t\tstart++\n \t\t}\n \t\tif name != \"COOKIE\" && name != \"SET-COOKIE\" && !strings.Contains(name, \"KEY\") && !strings.Contains(name, \"TOKEN\") && !strings.Contains(name, \"SECRET\") && !strings.Contains(name, \"AUTH\") && !secretNamed(rawName, match[start:end]) {\n-\t\t\treturn match\n+\t\t\tif !strings.HasPrefix(strings.TrimSpace(match), \"--proxy-header\") {\n+\t\t\t\treturn match\n+\t\t\t}\n \t\t}\n \t\treturn match[:start] + redactMark + match[end:]\n \t})\n"
+        }
+      }
+    }
+  ]
+}

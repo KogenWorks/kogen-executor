@@ -1,0 +1,28 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+func TestAttachedAndProxyHeadersAcceptance(t *testing.T) {
+	if len(os.Args) != 5 || os.Args[2] != "--" {
+		t.Fatalf("got arguments %q, want test selector followed by --, input JSON and output path", os.Args[1:])
+	}
+	var inputs []string
+	if err := json.Unmarshal([]byte(os.Args[3]), &inputs); err != nil {
+		t.Fatal(err)
+	}
+	outputs := make([]string, len(inputs))
+	for i, input := range inputs {
+		outputs[i] = redactSecrets(input, nil)
+	}
+	data, err := json.Marshal(outputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Args[4], data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
