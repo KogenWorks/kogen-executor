@@ -6,6 +6,12 @@ func TestRedactBasicAuth(t *testing.T) {
 	cases := []struct {
 		name, input, want string
 	}{
+		{"ansi escaped colon in username", `curl -u $'user\:secret' h`, `curl -u $'user\:[redacted]' h`},
+		{"ansi short space", `curl -u $'alice:before\'after' h`, `curl -u $'alice:[redacted]' h`},
+		{"ansi short equals", `curl -u=$'alice:before\'after' h`, `curl -u=$'alice:[redacted]' h`},
+		{"ansi short attached", `curl -u$'alice:before\'after' h`, `curl -u$'alice:[redacted]' h`},
+		{"ansi long space", `curl --user $'alice:before\'after' h`, `curl --user $'alice:[redacted]' h`},
+		{"ansi long equals", `curl --user=$'alice:before\'after' h`, `curl --user=$'alice:[redacted]' h`},
 		{"attached unquoted", `curl -uadmin:supersecret123`, `curl -uadmin:[redacted]`},
 		{"attached double quoted", `curl -u"admin:supersecret123"`, `curl -u"admin:[redacted]"`},
 		{"attached single quoted", `curl -u'user:secret' https://example.com`, `curl -u'user:[redacted]' https://example.com`},

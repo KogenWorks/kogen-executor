@@ -4,6 +4,12 @@ import "testing"
 
 func TestProxyBasicAuthRedaction(t *testing.T) {
 	cases := []struct{ name, input, want string }{
+		{"ansi escaped colon in username", `curl -U $'user\:secret' h`, `curl -U $'user\:[redacted]' h`},
+		{"ansi short space", `curl -U $'proxy:before\'after' h`, `curl -U $'proxy:[redacted]' h`},
+		{"ansi short equals", `curl -U=$'proxy:before\'after' h`, `curl -U=$'proxy:[redacted]' h`},
+		{"ansi short attached", `curl -U$'proxy:before\'after' h`, `curl -U$'proxy:[redacted]' h`},
+		{"ansi long space", `curl --proxy-user $'proxy:before\'after' h`, `curl --proxy-user $'proxy:[redacted]' h`},
+		{"ansi long equals", `curl --proxy-user=$'proxy:before\'after' h`, `curl --proxy-user=$'proxy:[redacted]' h`},
 		{"attached unquoted", `curl -Uproxy:proxysecret456`, `curl -Uproxy:[redacted]`},
 		{"attached single quoted", `curl -U'proxy:proxysecret456'`, `curl -U'proxy:[redacted]'`},
 		{"attached double quoted", `curl -U"user:secret" https://example.com`, `curl -U"user:[redacted]" https://example.com`},
