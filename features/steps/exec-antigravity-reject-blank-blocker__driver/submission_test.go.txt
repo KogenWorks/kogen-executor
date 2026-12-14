@@ -1,0 +1,37 @@
+package antigravity
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-loop/sys"
+)
+
+func TestBuildBlockerAcceptance(t *testing.T) {
+	var claims []json.RawMessage
+	if err := json.Unmarshal([]byte(os.Getenv("AGY_BLOCKER_ACCEPTANCE_CLAIMS")), &claims); err != nil {
+		t.Fatalf("TestBuildBlockerAcceptance input got %v, want JSON claims", err)
+	}
+	outcomes := make([]map[string]any, 0, len(claims))
+	for _, claim := range claims {
+		s := session{task: executor.Task{Role: executor.RoleBuild}}
+		payload := `{"status":"SUCCESS","conversation_id":"one","structured_output":{"blocker":` + string(claim) + `}}`
+		r, err := s.submission([]byte(payload))
+		switch e, ok := sys.AsError(err); {
+		case ok:
+			outcomes = append(outcomes, map[string]any{"class": e.Class, "reason": e.Reason, "detail": e.Detail})
+		case err != nil:
+			outcomes = append(outcomes, map[string]any{"unexpectedError": err.Error()})
+		default:
+			outcomes = append(outcomes, map[string]any{"ending": r.Ending, "blocker": r.Blocker})
+		}
+	}
+	encoded, err := json.Marshal(outcomes)
+	if err != nil {
+		t.Fatalf("TestBuildBlockerAcceptance output got %v, want JSON outcomes", err)
+	}
+	fmt.Printf("AGY_BLOCKER_OUTCOMES %s\n", encoded)
+}

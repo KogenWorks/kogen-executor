@@ -78,8 +78,13 @@ func (s *session) submission(data []byte) (executor.RoundResult, error) {
 			var b executor.BlockerClaim
 			d := json.NewDecoder(bytes.NewReader(raw))
 			d.DisallowUnknownFields()
-			if d.Decode(&b) != nil || len(b.Paths) == 0 || b.Reason == "" || b.Evidence == "" {
+			if d.Decode(&b) != nil || len(b.Paths) == 0 || strings.TrimSpace(b.Reason) == "" || strings.TrimSpace(b.Evidence) == "" {
 				return r, executor.Fail(executor.ReasonProtocol, "invalid agy blocker")
+			}
+			for _, path := range b.Paths {
+				if strings.TrimSpace(path) == "" {
+					return r, executor.Fail(executor.ReasonProtocol, "invalid agy blocker")
+				}
 			}
 			r.Ending = executor.EndBlocker
 			r.Blocker = &b

@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "executor/antigravity/submission.go": {
+        "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -78,8 +78,13 @@\n \t\t\tvar b executor.BlockerClaim\n \t\t\td := json.NewDecoder(bytes.NewReader(raw))\n \t\t\td.DisallowUnknownFields()\n-\t\t\tif d.Decode(&b) != nil || len(b.Paths) == 0 || b.Reason == \"\" || b.Evidence == \"\" {\n+\t\t\tif d.Decode(&b) != nil || len(b.Paths) == 0 || strings.TrimSpace(b.Reason) == \"\" || strings.TrimSpace(b.Evidence) == \"\" {\n \t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy blocker\")\n+\t\t\t}\n+\t\t\tfor _, path := range b.Paths {\n+\t\t\t\tif strings.TrimSpace(path) == \"\" {\n+\t\t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy blocker\")\n+\t\t\t\t}\n \t\t\t}\n \t\t\tr.Ending = executor.EndBlocker\n \t\t\tr.Blocker = &b\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "accepts an empty path entry",
+      "scenario": "Reject blank blocker fields and preserve a valid claim",
+      "step": "Then exec-antigravity-reject-blank-blocker: the submissions return these outcomes in order:",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -82,7 +82,7 @@\n \t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy blocker\")\n \t\t\t}\n \t\t\tfor _, path := range b.Paths {\n-\t\t\t\tif strings.TrimSpace(path) == \"\" {\n+\t\t\t\tif path != \"\" && strings.TrimSpace(path) == \"\" {\n \t\t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy blocker\")\n \t\t\t\t}\n \t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "accepts a whitespace-only path entry",
+      "scenario": "Reject blank blocker fields and preserve a valid claim",
+      "step": "Then exec-antigravity-reject-blank-blocker: the submissions return these outcomes in order:",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -82,7 +82,7 @@\n \t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy blocker\")\n \t\t\t}\n \t\t\tfor _, path := range b.Paths {\n-\t\t\t\tif strings.TrimSpace(path) == \"\" {\n+\t\t\t\tif path == \"\" {\n \t\t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy blocker\")\n \t\t\t\t}\n \t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "accepts a whitespace-only reason",
+      "scenario": "Reject blank blocker fields and preserve a valid claim",
+      "step": "Then exec-antigravity-reject-blank-blocker: the submissions return these outcomes in order:",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -78,7 +78,7 @@\n \t\t\tvar b executor.BlockerClaim\n \t\t\td := json.NewDecoder(bytes.NewReader(raw))\n \t\t\td.DisallowUnknownFields()\n-\t\t\tif d.Decode(&b) != nil || len(b.Paths) == 0 || strings.TrimSpace(b.Reason) == \"\" || strings.TrimSpace(b.Evidence) == \"\" {\n+\t\t\tif d.Decode(&b) != nil || len(b.Paths) == 0 || b.Reason == \"\" || strings.TrimSpace(b.Evidence) == \"\" {\n \t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy blocker\")\n \t\t\t}\n \t\t\tfor _, path := range b.Paths {\n"
+        }
+      }
+    },
+    {
+      "name": "accepts a whitespace-only evidence field",
+      "scenario": "Reject blank blocker fields and preserve a valid claim",
+      "step": "Then exec-antigravity-reject-blank-blocker: the submissions return these outcomes in order:",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -78,7 +78,7 @@\n \t\t\tvar b executor.BlockerClaim\n \t\t\td := json.NewDecoder(bytes.NewReader(raw))\n \t\t\td.DisallowUnknownFields()\n-\t\t\tif d.Decode(&b) != nil || len(b.Paths) == 0 || strings.TrimSpace(b.Reason) == \"\" || strings.TrimSpace(b.Evidence) == \"\" {\n+\t\t\tif d.Decode(&b) != nil || len(b.Paths) == 0 || strings.TrimSpace(b.Reason) == \"\" || b.Evidence == \"\" {\n \t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy blocker\")\n \t\t\t}\n \t\t\tfor _, path := range b.Paths {\n"
+        }
+      }
+    },
+    {
+      "name": "rejects a valid claim with multiple paths",
+      "scenario": "Reject blank blocker fields and preserve a valid claim",
+      "step": "Then exec-antigravity-reject-blank-blocker: the submissions return these outcomes in order:",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -78,7 +78,7 @@\n \t\t\tvar b executor.BlockerClaim\n \t\t\td := json.NewDecoder(bytes.NewReader(raw))\n \t\t\td.DisallowUnknownFields()\n-\t\t\tif d.Decode(&b) != nil || len(b.Paths) == 0 || strings.TrimSpace(b.Reason) == \"\" || strings.TrimSpace(b.Evidence) == \"\" {\n+\t\t\tif d.Decode(&b) != nil || len(b.Paths) != 1 || strings.TrimSpace(b.Reason) == \"\" || strings.TrimSpace(b.Evidence) == \"\" {\n \t\t\t\treturn r, executor.Fail(executor.ReasonProtocol, \"invalid agy blocker\")\n \t\t\t}\n \t\t\tfor _, path := range b.Paths {\n"
+        }
+      }
+    },
+    {
+      "name": "omits the blocker claim on success",
+      "scenario": "Reject blank blocker fields and preserve a valid claim",
+      "step": "Then exec-antigravity-reject-blank-blocker: the submissions return these outcomes in order:",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -87,7 +87,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\t\tr.Ending = executor.EndBlocker\n-\t\t\tr.Blocker = &b\n+\t\t\tr.Blocker = nil\n \t\t}\n \t} else {\n \t\tr.Structured = env.Object\n"
+        }
+      }
+    },
+    {
+      "name": "normalizes the accepted blocker reason",
+      "scenario": "Reject blank blocker fields and preserve a valid claim",
+      "step": "Then exec-antigravity-reject-blank-blocker: the submissions return these outcomes in order:",
+      "files": {
+        "executor/antigravity/submission.go": {
+          "patch": "--- a/executor/antigravity/submission.go\n+++ b/executor/antigravity/submission.go\n@@ -87,6 +87,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\t\tr.Ending = executor.EndBlocker\n+\t\t\tb.Reason = strings.TrimSpace(b.Reason)\n \t\t\tr.Blocker = &b\n \t\t}\n \t} else {\n"
+        }
+      }
+    }
+  ]
+}

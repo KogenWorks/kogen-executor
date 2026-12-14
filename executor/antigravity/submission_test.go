@@ -31,6 +31,25 @@ func TestSubmission(t *testing.T) {
 	}
 }
 
+func TestSubmissionBlankBlocker(t *testing.T) {
+	cases := []struct{ name, claim string }{
+		{"empty path", `{"paths":["x",""],"reason":"locked","evidence":"change required"}`},
+		{"whitespace path", `{"paths":["x"," \t\u00a0"],"reason":"locked","evidence":"change required"}`},
+		{"whitespace reason", `{"paths":["x"],"reason":"   ","evidence":"change required"}`},
+		{"whitespace evidence", `{"paths":["x"],"reason":"locked","evidence":"\t\n"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := session{task: executor.Task{Role: executor.RoleBuild}}
+			_, err := s.submission([]byte(`{"status":"SUCCESS","conversation_id":"one","structured_output":{"blocker":` + tc.claim + `}}`))
+			e, ok := sys.AsError(err)
+			if !ok || e.Reason != executor.ReasonProtocol || e.Detail != "invalid agy blocker" {
+				t.Fatalf("error got %v, want protocol: invalid agy blocker", err)
+			}
+		})
+	}
+}
+
 func TestContinuationUsage(t *testing.T) {
 	var s session
 	round := func(usage string) executor.Usage {
