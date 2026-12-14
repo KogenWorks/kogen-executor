@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "agent/budget.go": {
+        "patch": "--- a/agent/budget.go\n+++ b/agent/budget.go\n@@ -1,6 +1,7 @@\n package agent\n \n import (\n+\t\"encoding/json\"\n \t\"fmt\"\n \t\"strings\"\n \t\"time\"\n@@ -133,6 +134,20 @@\n \t\treturn n > 0\n \tcase int:\n \t\treturn n > 0\n+\tcase float64:\n+\t\treturn n > 0\n+\tcase json.Number:\n+\t\ts := n.String()\n+\t\tif strings.HasPrefix(s, \"-\") {\n+\t\t\treturn false\n+\t\t}\n+\t\tif _, err := json.Marshal(n); err != nil {\n+\t\t\treturn false\n+\t\t}\n+\t\tif i := strings.IndexAny(s, \"eE\"); i >= 0 {\n+\t\t\ts = s[:i]\n+\t\t}\n+\t\treturn strings.ContainsAny(s, \"123456789\")\n \t}\n \treturn false\n }\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Ignore positive float64 stream bytes",
+      "scenario": "Classify budget failures from decoded and native attempt records",
+      "step": "Then executor-budget-json-stream-bytes: budget failures report these messages and preserve the recorded diagnostics",
+      "files": {
+        "agent/budget.go": {
+          "patch": "--- a/agent/budget.go\n+++ b/agent/budget.go\n@@ -134,8 +134,6 @@\n \t\treturn n > 0\n \tcase int:\n \t\treturn n > 0\n-\tcase float64:\n-\t\treturn n > 0\n \tcase json.Number:\n \t\ts := n.String()\n \t\tif strings.HasPrefix(s, \"-\") {\n"
+        }
+      }
+    },
+    {
+      "name": "Ignore positive json.Number stream bytes",
+      "scenario": "Classify budget failures from decoded and native attempt records",
+      "step": "Then executor-budget-json-stream-bytes: budget failures report these messages and preserve the recorded diagnostics",
+      "files": {
+        "agent/budget.go": {
+          "patch": "--- a/agent/budget.go\n+++ b/agent/budget.go\n@@ -137,17 +137,7 @@\n \tcase float64:\n \t\treturn n > 0\n \tcase json.Number:\n-\t\ts := n.String()\n-\t\tif strings.HasPrefix(s, \"-\") {\n-\t\t\treturn false\n-\t\t}\n-\t\tif _, err := json.Marshal(n); err != nil {\n-\t\t\treturn false\n-\t\t}\n-\t\tif i := strings.IndexAny(s, \"eE\"); i >= 0 {\n-\t\t\ts = s[:i]\n-\t\t}\n-\t\treturn strings.ContainsAny(s, \"123456789\")\n+\t\treturn false\n \t}\n \treturn false\n }\n"
+        }
+      }
+    },
+    {
+      "name": "Count numeric zero as received bytes",
+      "scenario": "Classify budget failures from decoded and native attempt records",
+      "step": "Then executor-budget-json-stream-bytes: budget failures report these messages and preserve the recorded diagnostics",
+      "files": {
+        "agent/budget.go": {
+          "patch": "--- a/agent/budget.go\n+++ b/agent/budget.go\n@@ -135,7 +135,7 @@\n \tcase int:\n \t\treturn n > 0\n \tcase float64:\n-\t\treturn n > 0\n+\t\treturn n >= 0\n \tcase json.Number:\n \t\ts := n.String()\n \t\tif strings.HasPrefix(s, \"-\") {\n"
+        }
+      }
+    },
+    {
+      "name": "Count negative numeric values as received bytes",
+      "scenario": "Classify budget failures from decoded and native attempt records",
+      "step": "Then executor-budget-json-stream-bytes: budget failures report these messages and preserve the recorded diagnostics",
+      "files": {
+        "agent/budget.go": {
+          "patch": "--- a/agent/budget.go\n+++ b/agent/budget.go\n@@ -135,7 +135,7 @@\n \tcase int:\n \t\treturn n > 0\n \tcase float64:\n-\t\treturn n > 0\n+\t\treturn n != 0\n \tcase json.Number:\n \t\ts := n.String()\n \t\tif strings.HasPrefix(s, \"-\") {\n"
+        }
+      }
+    },
+    {
+      "name": "Coerce a non-numeric type into received bytes",
+      "scenario": "Classify budget failures from decoded and native attempt records",
+      "step": "Then executor-budget-json-stream-bytes: budget failures report these messages and preserve the recorded diagnostics",
+      "files": {
+        "agent/budget.go": {
+          "patch": "--- a/agent/budget.go\n+++ b/agent/budget.go\n@@ -136,6 +136,8 @@\n \t\treturn n > 0\n \tcase float64:\n \t\treturn n > 0\n+\tcase string:\n+\t\treturn n != \"\"\n \tcase json.Number:\n \t\ts := n.String()\n \t\tif strings.HasPrefix(s, \"-\") {\n"
+        }
+      }
+    },
+    {
+      "name": "Ignore native int and int64 stream bytes",
+      "scenario": "Classify budget failures from decoded and native attempt records",
+      "step": "Then executor-budget-json-stream-bytes: budget failures report these messages and preserve the recorded diagnostics",
+      "files": {
+        "agent/budget.go": {
+          "patch": "--- a/agent/budget.go\n+++ b/agent/budget.go\n@@ -130,10 +130,6 @@\n // positiveStreamBytes reports a recorded stream_bytes count above zero.\n func positiveStreamBytes(v any) bool {\n \tswitch n := v.(type) {\n-\tcase int64:\n-\t\treturn n > 0\n-\tcase int:\n-\t\treturn n > 0\n \tcase float64:\n \t\treturn n > 0\n \tcase json.Number:\n"
+        }
+      }
+    },
+    {
+      "name": "Rewrite the recorded stream byte type",
+      "scenario": "Classify budget failures from decoded and native attempt records",
+      "step": "Then executor-budget-json-stream-bytes: budget failures report these messages and preserve the recorded diagnostics",
+      "files": {
+        "agent/budget.go": {
+          "patch": "--- a/agent/budget.go\n+++ b/agent/budget.go\n@@ -106,6 +106,9 @@\n \tc.ProviderFailure[\"response_cause\"] = cause\n \tfor _, k := range responseObservations {\n \t\tc.ProviderFailure[k] = last[k]\n+\t\tif n, ok := last[k].(float64); ok && k == \"stream_bytes\" {\n+\t\t\tc.ProviderFailure[k] = int64(n)\n+\t\t}\n \t}\n \tif cause == \"response_budget_expired\" {\n \t\tc.Detail += budgetDeadlineSuffix(last)\n"
+        }
+      }
+    }
+  ]
+}

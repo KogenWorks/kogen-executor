@@ -421,3 +421,51 @@ func TestClassifyResponseFailureObservations(t *testing.T) {
 		t.Fatal("empty attempts changed unrelated error")
 	}
 }
+
+func TestClassifyResponseFailureJSONStreamBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		value     string
+		useNumber bool
+		receiving bool
+	}{
+		{"unmarshal positive", "21358", false, true},
+		{"use number positive", "21358", true, true},
+		{"unmarshal fractional", "0.5", false, true},
+		{"use number fractional", "0.5", true, true},
+		{"use number overflow", "1e400", true, true},
+		{"use number underflow", "1e-400", true, true},
+		{"use number zero exponent", "0e400", true, false},
+		{"use number negative underflow", "-1e-400", true, false},
+		{"unmarshal zero", "0", false, false},
+		{"use number zero", "0", true, false},
+		{"unmarshal negative", "-1", false, false},
+		{"use number negative", "-1", true, false},
+		{"null", "null", false, false},
+		{"string", `"21358"`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var record map[string]any
+			decoder := json.NewDecoder(strings.NewReader(`{"end_reason":"budget","stream_bytes":` + tc.value + `}`))
+			if tc.useNumber {
+				decoder.UseNumber()
+			}
+			if err := decoder.Decode(&record); err != nil {
+				t.Fatal(err)
+			}
+			original := sys.Fail("provider", "unavailable", "ChatGPT response wait exceeded 10m0s", 4)
+			original.ProviderFailure = map[string]any{"existing": "kept"}
+			got := ClassifyResponseFailure(original, BuildReviewBudget, []map[string]any{record}).(*sys.Error)
+			want := "ChatGPT response wait exceeded 10 minutes (absolute response deadline reached with no stream bytes received)"
+			if tc.receiving {
+				want = "ChatGPT response wait exceeded 10 minutes (absolute response deadline reached while still receiving stream bytes)"
+			}
+			if got.Detail != want {
+				t.Errorf("detail got %q, want %q", got.Detail, want)
+			}
+			if !reflect.DeepEqual(got.ProviderFailure["stream_bytes"], record["stream_bytes"]) {
+				t.Errorf("stream_bytes got %#v, want %#v", got.ProviderFailure["stream_bytes"], record["stream_bytes"])
+			}
+		})
+	}
+}
