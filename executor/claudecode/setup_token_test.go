@@ -40,6 +40,8 @@ func TestParseSetupToken(t *testing.T) {
 		{"wrapped with escapes", " Your OAuth token (valid for 1 year):\r\n\n \x1b[1msk-ant-\x1b[22m\n \x1b]8;;http://x\x07TOKEN-1\x1b]8;;\x1b\\\n Store this token securely.\n", "sk-ant-TOKEN-1"},
 		{"charset marker", "Sign in\nYour \x1b(BOAuth token:\n\nsk-ant-oat01-SECRET_TOKEN_VALUE\n", "sk-ant-oat01-SECRET_TOKEN_VALUE"},
 		{"wrapped with charset", "Your OAuth token:\n\n\x1b(Bsk-ant-\x1b(Boat01-\nSECRET_\x1b(BTOKEN_VALUE\x1b(B\n\nStore this token securely\n", "sk-ant-oat01-SECRET_TOKEN_VALUE"},
+		{"short escapes", "Signed in.\nYour\x1b7 OAuth token\x1b8:\n\x1b7sk-ant-oat01-secret123\x1b8\nStore this token securely\n", "sk-ant-oat01-secret123"},
+		{"short boundaries wrapped", "Yo\x1b[31mur\x1b0 OAuth\x1b]0;title\x07 token\x1b~:\n\x1b0sk-ant-\x1b1oat01-\nsec\x1b}ret123\x1b~\nStore this token securely\n", "sk-ant-oat01-secret123"},
 		{"no blank before the store line", "Your OAuth token:\ntok-1\nStore this token securely.\n", "tok-1"},
 		{"no marker", "sk-ant-abc\n", ""},
 		{"unparsable", "Your OAuth token:\n\nnot a token\n", ""},
@@ -77,6 +79,8 @@ func TestTokenScreenStyledMarker(t *testing.T) {
 		{"CSI", "Prompt\n", "\x1b[1mYour\x1b[0m OAuth token:\nsecret-1\n", "secret-1"},
 		{"CSI and OSC", "Sign in:\n\x1b]8;;https://example.test\x07https://example.test\x1b]8;;\x1b\\\n", "\x1b[1mYo\x1b]8;;url\x1b\\ur OAuth\x1b]8;;\x07 to\x1b[0mken:\nsecret-1\n", "secret-1"},
 		{"charset", "Sign in\n", "Your \x1b(BOAuth token:\n\nsk-ant-oat01-SECRET_TOKEN_VALUE\n\nStore this token securely\n", "sk-ant-oat01-SECRET_TOKEN_VALUE"},
+		{"short escapes", "Signed in.\n", "Your\x1b7 OAuth token\x1b8:\n\x1b7sk-ant-oat01-secret123\x1b8\nStore this token securely\n", "sk-ant-oat01-secret123"},
+		{"short boundaries", "Sign in\nYour\x1b\x7f OAuth token:\n\x1b]0;Your OAuth token\x07Continue\n", "Yo\x1b[31mur\x1b0 OAuth\x1b]0;title\x07 token\x1b~:\n\x1b0sk-ant-\x1b1oat01-\nsec\x1b}ret123\x1b~\nStore this token securely\n", "sk-ant-oat01-secret123"},
 		{"no marker", "Prompt\n", "\x1b]0;Your OAuth token\x07Continue: Your\x1b[1m OAuth tok", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,6 +108,9 @@ func TestTokenScreenStyledMarker(t *testing.T) {
 					}
 				} else if !strings.HasPrefix(tc.prompt+"\x1b[1m", out.String()) || !strings.HasPrefix(out.String(), tc.prompt) {
 					t.Fatalf("split %d: got output %q, want prompt and at most leading style", split, out.String())
+				}
+				if got := captured.String(); got != stream {
+					t.Fatalf("split %d: got capture %q, want %q", split, got, stream)
 				}
 				if got := parseSetupToken(captured.String()); got != tc.wantToken {
 					t.Fatalf("split %d: got token %q, want %q", split, got, tc.wantToken)

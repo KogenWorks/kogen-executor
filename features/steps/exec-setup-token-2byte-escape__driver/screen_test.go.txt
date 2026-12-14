@@ -1,0 +1,50 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestAcceptanceSetupTokenTwoByteEscape(t *testing.T) {
+	const label = "TestAcceptanceSetupTokenTwoByteEscape in ./executor/claudecode"
+	var fixture struct{ Stdout, Out, Token string }
+	if err := json.Unmarshal([]byte(os.Getenv("SETUP_TOKEN_TWO_BYTE_FIXTURE")), &fixture); err != nil {
+		t.Fatalf("%s: got fixture error %v, want valid JSON", label, err)
+	}
+	check := func(t *testing.T, chunks []string) {
+		t.Helper()
+		var out strings.Builder
+		var capture limitedBuffer
+		var mu sync.Mutex
+		screen := &tokenScreen{mu: &mu, out: &out, captured: &capture}
+		for _, chunk := range chunks {
+			screen.Write([]byte(chunk))
+		}
+		screen.flush()
+		if got := out.String(); got != fixture.Out {
+			t.Errorf("%s: got terminal output %q, want %q", label, got, fixture.Out)
+		}
+		if got := parseSetupToken(capture.String()); got != fixture.Token {
+			t.Errorf("%s: got parsed token %q, want %q", label, got, fixture.Token)
+		}
+	}
+	t.Run("single write", func(t *testing.T) {
+		check(t, []string{fixture.Stdout})
+	})
+	for i := 1; i < len(fixture.Stdout); i++ {
+		t.Run("split at "+strconv.Itoa(i), func(t *testing.T) {
+			check(t, []string{fixture.Stdout[:i], fixture.Stdout[i:]})
+		})
+	}
+	t.Run("one byte per write", func(t *testing.T) {
+		chunks := make([]string, len(fixture.Stdout))
+		for i := range chunks {
+			chunks[i] = fixture.Stdout[i : i+1]
+		}
+		check(t, chunks)
+	})
+}
