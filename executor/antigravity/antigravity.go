@@ -14,7 +14,7 @@ import (
 	"github.com/KogenAI/kogen-executor/executor"
 )
 
-type adapter struct{ readOnly bool }
+type adapter struct{}
 type session struct {
 	adapter
 	emit         executor.Sink
@@ -24,8 +24,7 @@ type session struct {
 	handle       executor.Handle
 }
 
-func New() executor.Executor         { return adapter{} }
-func NewReadOnly() executor.Executor { return adapter{readOnly: true} }
+func New() executor.Executor { return adapter{} }
 func (adapter) Describe() executor.Descriptor {
 	version := "agy unknown"
 	if out, err := exec.Command("agy", "--version").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
@@ -70,7 +69,7 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	if s.conversation != "" {
 		args = append(args, "--conversation", s.conversation)
 	}
-	if s.readOnly || s.task.Role == executor.RoleShape {
+	if s.task.Role == executor.RoleShape {
 		args = append(args, "--mode", "plan")
 	} else {
 		args = append(args, "--mode", "accept-edits")

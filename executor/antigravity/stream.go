@@ -17,7 +17,7 @@ func (a adapter) FirstPromptBytes(role string, b executor.Brief) int {
 
 func (a adapter) render(role, prompt string) string {
 	instructions := "You are running a headless Kogen task. Do not use Bash, shell commands, subagents, or tools requiring confirmation. Inspect only this checkout with built-in read, list and search tools. Do not load skills, plugins or files outside this checkout. "
-	if a.readOnly || role == executor.RoleShape {
+	if role == executor.RoleShape {
 		instructions += "Do not edit any files or wait for plan approval. "
 	} else {
 		instructions += "Use built-in file editing tools for permitted changes. Kogen runs the checks. "
