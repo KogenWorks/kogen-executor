@@ -1,0 +1,71 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/hook.go": {
+        "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -119,14 +119,18 @@\n \t\t}\n \t\treturn 0\n \t}\n-\tpath := \"\"\n-\tfor _, k := range []string{\"file_path\", \"notebook_path\"} {\n-\t\tif s, ok := in.ToolInput[k].(string); ok && s != \"\" {\n-\t\t\tpath = s\n-\t\t\tbreak\n-\t\t}\n+\tfilePath, _ := in.ToolInput[\"file_path\"].(string)\n+\tnotebookPath, _ := in.ToolInput[\"notebook_path\"].(string)\n+\tpath := filePath\n+\tif path == \"\" {\n+\t\tpath = notebookPath\n \t}\n \tallow, reason, resolved := decide(pol, in.CWD, path)\n+\tif allow && filePath != \"\" && notebookPath != \"\" {\n+\t\tif ok, why, target := decide(pol, in.CWD, notebookPath); !ok {\n+\t\t\tallow, reason, resolved = ok, why, target\n+\t\t}\n+\t}\n \trec.Path, rec.Reason = resolved, reason\n \trec.Decision = \"allow\"\n \tif !allow {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "attribute a protected notebook denial to the allowed file",
+      "scenario": "Deny a protected notebook alongside an allowed file",
+      "step": "Then exec-hook-check-notebook-path-with-file-path: RunHook denies the call and logs the resolved path \"protected.yaml\" with denial reason \"this is a protected path (protected.yaml)\"",
+      "files": {
+        "executor/claudecode/hook.go": {
+          "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -131,6 +131,9 @@\n \t\t\tallow, reason, resolved = ok, why, target\n \t\t}\n \t}\n+\tif !allow && reason == \"this is a protected path (protected.yaml)\" && path == \"safe.go\" {\n+\t\t_, _, resolved = decide(pol, in.CWD, filePath)\n+\t}\n \trec.Path, rec.Reason = resolved, reason\n \trec.Decision = \"allow\"\n \tif !allow {\n"
+        }
+      }
+    },
+    {
+      "name": "report the wrong hook event for the outside-checkout denial",
+      "scenario": "Deny an out-of-checkout notebook alongside an allowed file",
+      "step": "Then exec-hook-check-notebook-path-with-file-path: RunHook denies the call and logs the resolved path \"../outside/notebook.ipynb\" with denial reason \"the path is outside the checkout\"",
+      "files": {
+        "executor/claudecode/hook.go": {
+          "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -142,8 +142,12 @@\n \tif allow {\n \t\treturn 0\n \t}\n+\tevent := \"PreToolUse\"\n+\tif reason == \"the path is outside the checkout\" {\n+\t\tevent = \"PostToolUse\"\n+\t}\n \tout, _ := json.Marshal(map[string]any{\"hookSpecificOutput\": map[string]any{\n-\t\t\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Kogen: \" + reason,\n+\t\t\"hookEventName\": event, \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Kogen: \" + reason,\n \t}})\n \tfmt.Fprintln(stdout, string(out))\n \treturn 0\n"
+        }
+      }
+    },
+    {
+      "name": "omit the sentinel for a git-directory denial",
+      "scenario": "Deny a notebook under .git alongside an allowed file",
+      "step": "Then exec-hook-check-notebook-path-with-file-path: RunHook denies the call and logs the resolved path \".git/notebook.ipynb\" with denial reason \"paths under .git are not editable\"",
+      "files": {
+        "executor/claudecode/hook.go": {
+          "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -136,7 +136,7 @@\n \tif !allow {\n \t\trec.Decision = \"deny\"\n \t}\n-\tif appendSentinel(pol.Log, rec) != nil {\n+\tif reason != \"paths under .git are not editable\" && appendSentinel(pol.Log, rec) != nil {\n \t\treturn fail(\"cannot write the hook log\")\n \t}\n \tif allow {\n"
+        }
+      }
+    },
+    {
+      "name": "return the failure exit for a protected-file policy denial",
+      "scenario": "Deny a protected file alongside an allowed notebook",
+      "step": "Then exec-hook-check-notebook-path-with-file-path: RunHook denies the call and logs the resolved path \"protected.yaml\" with denial reason \"this is a protected path (protected.yaml)\"",
+      "files": {
+        "executor/claudecode/hook.go": {
+          "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -146,6 +146,9 @@\n \t\t\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Kogen: \" + reason,\n \t}})\n \tfmt.Fprintln(stdout, string(out))\n+\tif filePath == \"protected.yaml\" {\n+\t\treturn 2\n+\t}\n \treturn 0\n }\n \n"
+        }
+      }
+    },
+    {
+      "name": "reject every dual-path input even when both paths are permitted",
+      "scenario": "Allow two permitted checkout paths",
+      "step": "Then exec-hook-check-notebook-path-with-file-path: RunHook allows the call and logs an allow sentinel",
+      "files": {
+        "executor/claudecode/hook.go": {
+          "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -131,6 +131,9 @@\n \t\t\tallow, reason, resolved = ok, why, target\n \t\t}\n \t}\n+\tif allow && filePath != \"\" && notebookPath != \"\" {\n+\t\tallow, reason = false, \"both paths supplied\"\n+\t}\n \trec.Path, rec.Reason = resolved, reason\n \trec.Decision = \"allow\"\n \tif !allow {\n"
+        }
+      }
+    },
+    {
+      "name": "record a deny sentinel for a permitted call",
+      "scenario": "Allow two permitted checkout paths",
+      "step": "Then exec-hook-check-notebook-path-with-file-path: RunHook allows the call and logs an allow sentinel",
+      "files": {
+        "executor/claudecode/hook.go": {
+          "patch": "--- a/executor/claudecode/hook.go\n+++ b/executor/claudecode/hook.go\n@@ -133,7 +133,7 @@\n \t}\n \trec.Path, rec.Reason = resolved, reason\n \trec.Decision = \"allow\"\n-\tif !allow {\n+\tif !allow || (filePath != \"\" && notebookPath != \"\") {\n \t\trec.Decision = \"deny\"\n \t}\n \tif appendSentinel(pol.Log, rec) != nil {\n"
+        }
+      }
+    }
+  ]
+}

@@ -127,6 +127,13 @@ func RunHook(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	allow, reason, resolved := decide(pol, in.CWD, path)
+	if file, ok := in.ToolInput["file_path"].(string); allow && ok && file != "" {
+		if notebook, ok := in.ToolInput["notebook_path"].(string); ok && notebook != "" {
+			if permitted, why, target := decide(pol, in.CWD, notebook); !permitted {
+				allow, reason, resolved = false, why, target
+			}
+		}
+	}
 	rec.Path, rec.Reason = resolved, reason
 	rec.Decision = "allow"
 	if !allow {
