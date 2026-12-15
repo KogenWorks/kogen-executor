@@ -108,17 +108,21 @@ func TestStreamReadEvidence(t *testing.T) {
 
 func TestPromptLimit(t *testing.T) {
 	for _, role := range []string{executor.RoleShape, executor.RoleBuild, executor.RoleReview} {
-		a := adapter{}
-		b := executor.Brief{Stable: "α", Dynamic: "β"}
-		b.Dynamic += strings.Repeat("x", promptLimit-a.FirstPromptBytes(role, b))
-		rendered := a.render(role, b.Stable+"\n\n"+b.Dynamic)
-		if a.FirstPromptBytes(role, b) != len(rendered) || len(rendered) != a.FirstPromptLimit(role) {
-			t.Fatal("size mismatch")
-		}
-		b.Dynamic += "x"
-		s := session{adapter: a, task: executor.Task{Role: role, Brief: b, Root: t.TempDir(), Schema: json.RawMessage("{}")}}
-		if _, err := s.Round(context.Background(), executor.Input{}); err == nil || !strings.Contains(err.Error(), "exceeds") {
-			t.Fatalf("%s %v", role, err)
+		for _, a := range []adapter{{}, {readOnly: true}} {
+			b := executor.Brief{Stable: "α", Dynamic: "β"}
+			b.Dynamic += strings.Repeat("x", promptLimit-a.FirstPromptBytes(role, b))
+			rendered := a.render(role, b.Stable+"\n\n"+b.Dynamic)
+			if a.FirstPromptBytes(role, b) != len(rendered) || len(rendered) != a.FirstPromptLimit(role) {
+				t.Fatal("size mismatch")
+			}
+			if a.readOnly && !strings.Contains(rendered, "Do not edit") {
+				t.Fatal("read only instruction missing")
+			}
+			b.Dynamic += "x"
+			s := session{adapter: a, task: executor.Task{Role: role, Brief: b, Root: t.TempDir(), Schema: json.RawMessage("{}")}}
+			if _, err := s.Round(context.Background(), executor.Input{}); err == nil || !strings.Contains(err.Error(), "exceeds") {
+				t.Fatalf("%s %v", role, err)
+			}
 		}
 	}
 }

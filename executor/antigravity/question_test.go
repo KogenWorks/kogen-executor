@@ -171,6 +171,7 @@ func TestQuestionCheckpointRejectsInvalidState(t *testing.T) {
 		func(c *questionCheckpoint) { c.Handle.Resume = executor.ResumeExact },
 		func(c *questionCheckpoint) { c.Conversation = "" },
 		func(c *questionCheckpoint) { c.Totals = nil },
+		func(c *questionCheckpoint) { n := -1; c.Totals = &counters{Input: &n} },
 	} {
 		bad := q
 		mutate(&bad)
@@ -188,5 +189,54 @@ func TestQuestionCheckpointRejectsInvalidState(t *testing.T) {
 	s, err := New().(questionResumer).ResumeQuestion(ctx, task, nil, raw)
 	if e, ok := sys.AsError(err); s != nil || !ok || e.Reason != executor.ReasonInterrupted {
 		t.Fatalf("cancelled resume: %v", err)
+	}
+}
+
+func TestQuestionConversationIDControls(t *testing.T) {
+	task, handle, raw := pendingQuestion(t)
+	var q questionCheckpoint
+	if err := json.Unmarshal(raw, &q); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		id    string
+		valid bool
+	}{
+		{"vertical tab", "abc\vdef", false},
+		{"form feed", "abc\fdef", false},
+		{"bell", "abc\adef", false},
+		{"delete", "abc\x7fdef", false},
+		{"valid", "saved-id", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			live := &session{task: task, handle: handle, conversation: tc.id, totals: *q.Totals}
+			checkpoint, err := live.QuestionCheckpoint()
+			if tc.valid {
+				if err != nil || checkpoint == nil {
+					t.Fatalf("checkpoint got %q, %v; want checkpoint", checkpoint, err)
+				}
+			} else if e, ok := sys.AsError(err); checkpoint != nil || !ok || e.Reason != executor.ReasonProtocol {
+				t.Fatalf("checkpoint got %q, %v; want nil, protocol", checkpoint, err)
+			}
+			saved := q
+			saved.Conversation = tc.id
+			data, err := json.Marshal(saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resumed, err := New().(questionResumer).ResumeQuestion(t.Context(), task, nil, data)
+			if tc.valid {
+				if err != nil || resumed == nil {
+					t.Fatalf("resume got %v, %v; want session", resumed, err)
+				}
+				defer resumed.Close()
+				if resumed.Handle() != handle {
+					t.Fatalf("resume handle got %+v; want %+v", resumed.Handle(), handle)
+				}
+			} else if e, ok := sys.AsError(err); resumed != nil || !ok || e.Reason != executor.ReasonProtocol {
+				t.Fatalf("resume got %v, %v; want nil, protocol", resumed, err)
+			}
+		})
 	}
 }

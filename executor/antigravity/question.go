@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os/exec"
 	"strings"
+	"unicode"
 
 	"github.com/KogenAI/kogen-executor/executor"
 )
@@ -37,8 +38,13 @@ func (q questionCheckpoint) valid(t executor.Task) bool {
 	if h.Role != executor.RoleShape || h.Executor != executor.Antigravity || h.SessionID == "" || h.Resume != executor.ResumeNone || h.Version == "" || h.Version == "agy unknown" {
 		return false
 	}
-	if q.Conversation == "" || q.Totals == nil {
+	if q.Conversation == "" || strings.HasPrefix(q.Conversation, "-") || strings.ContainsFunc(q.Conversation, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) || q.Totals == nil {
 		return false
+	}
+	for _, n := range []*int{q.Totals.Input, q.Totals.Output, q.Totals.Cached, q.Totals.Reasoning} {
+		if n != nil && *n < 0 {
+			return false
+		}
 	}
 	return true
 }
