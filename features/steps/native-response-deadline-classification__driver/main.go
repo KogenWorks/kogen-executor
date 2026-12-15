@@ -62,6 +62,8 @@ func main() {
 	fmt.Println(string(data))
 }
 
+const responseID = "msg_fixture"
+
 func serve(clk *clock, mode *atomic.Value, requests *atomic.Int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -81,7 +83,7 @@ func serve(clk *clock, mode *atomic.Value, requests *atomic.Int64) http.HandlerF
 			fl.Flush()
 		}
 		start := func() {
-			send("message_start", map[string]any{"message": map[string]any{"id": "msg_fixture", "model": "claude-sonnet-5-5",
+			send("message_start", map[string]any{"message": map[string]any{"id": responseID, "model": "claude-sonnet-5-5",
 				"usage": map[string]any{"input_tokens": 1, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}})
 		}
 		pause := func() { time.Sleep(200 * time.Millisecond) }
@@ -161,10 +163,21 @@ func run(scenario string) (map[string]any, error) {
 	client.Sleep = func(context.Context, time.Duration) error { return nil }
 
 	var attempts []map[string]any
+	var received string
+	goal := func(context.Context) ([]string, error) {
+		if received != responseID {
+			return []string{fmt.Sprintf("expected response %q, got %q", responseID, received)}, nil
+		}
+		received = ""
+		return nil, nil
+	}
 	cfg := loop.SessionConfig{
 		Root: root, Dir: dir, Client: client, Session: s,
 		Role: provider.Role{Provider: "anthropic", Model: "claude-sonnet-5-5", Effort: "high"},
 		Emit: func(e api.Event) {
+			if e.Type == api.EventResponse {
+				received, _ = e.Fields["response_id"].(string)
+			}
 			if e.Type == api.EventRequestAttempt {
 				if rec, ok := e.Fields["record"].(map[string]any); ok {
 					attempts = append(attempts, rec)
@@ -177,7 +190,7 @@ func run(scenario string) (map[string]any, error) {
 		return nil, err
 	}
 	ctx := context.Background()
-	if _, err := sess.Round(ctx, "first round"); err != nil {
+	if _, err := sess.Round(ctx, "first round", goal); err != nil {
 		return nil, fmt.Errorf("first round: %w", err)
 	}
 	before, err := os.ReadFile(filepath.Join(dir, "session.json"))
@@ -192,7 +205,7 @@ func run(scenario string) (map[string]any, error) {
 	mode.Store(scenario)
 	requests.Store(0)
 	attempts = nil
-	_, roundErr := sess.Round(ctx, "second round")
+	_, roundErr := sess.Round(ctx, "second round", goal)
 	out := map[string]any{"scenario": scenario, "requests": requests.Load(), "budget_ms": client.ResponseBudget.Milliseconds()}
 	classified := classify(roundErr, client.ResponseBudget, attempts)
 	mode.Store("ok")
@@ -227,7 +240,7 @@ func run(scenario string) (map[string]any, error) {
 	resumed, err := loop.ResumeSession(cfg)
 	out["resume_ok"] = err == nil && resumed != nil && resumed.ID() == sess.ID()
 	if err == nil && resumed != nil {
-		_, rerr := resumed.Round(ctx, "resumed round")
+		_, rerr := resumed.Round(ctx, "resumed round", goal)
 		out["resumed_round_ok"] = rerr == nil
 	} else {
 		out["resumed_round_ok"] = false

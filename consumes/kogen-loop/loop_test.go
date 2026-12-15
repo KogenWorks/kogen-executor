@@ -74,7 +74,7 @@ func TestToolsConsumption(t *testing.T) {
 		name  string
 		props map[string]string
 		req   []any
-	}{{"shell", map[string]string{"command": "string", "handle": "string"}, []any{}}, {"view_image", map[string]string{"path": "string"}, []any{"path"}}, {"read_file", map[string]string{"path": "string", "start_line": "integer", "end_line": "integer"}, []any{"path"}}, {"write_file", map[string]string{"path": "string", "content": "string"}, []any{"path", "content"}}, {"list_files", map[string]string{"path": "string"}, []any{}}, {"search_text", map[string]string{"pattern": "string", "path": "string"}, []any{"pattern"}}, {"documentation", map[string]string{"operation": "string", "query": "string", "url": "string", "offset": "integer", "find": "string", "base": "string"}, []any{"operation"}}}
+	}{{"shell", map[string]string{"command": "string", "handle": "string", "long_wait": "boolean"}, []any{}}, {"view_image", map[string]string{"path": "string"}, []any{"path"}}, {"read_file", map[string]string{"path": "string", "start_line": "integer", "end_line": "integer"}, []any{"path"}}, {"write_file", map[string]string{"path": "string", "content": "string"}, []any{"path", "content"}}, {"list_files", map[string]string{"path": "string"}, []any{}}, {"search_text", map[string]string{"pattern": "string", "path": "string"}, []any{"pattern"}}, {"documentation", map[string]string{"operation": "string", "query": "string", "url": "string", "offset": "integer", "find": "string", "base": "string"}, []any{"operation"}}}
 	for _, tc := range cases {
 		d, ok := tools.Definition(tc.name)
 		if !ok || d["type"] != "function" || d["name"] != tc.name || d["strict"] != false || d["description"] == "" {
