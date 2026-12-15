@@ -1,0 +1,82 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/arguments.go": {
+        "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -120,7 +120,7 @@\n const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"(?:\\\\.|[^\"\\\\])*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n \n var (\n-\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:-H\\s*|--(?:proxy-)?header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')`)\n+\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:(?:-H\\s*|--(?:proxy-)?header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')|-H([A-Za-z0-9_-]+):(?:\\\\[\\s\\S]|[^\\s\\\\'\"` + \"`\" + `;&|()<>])+)`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_.-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u(?:\\s+|=)?|--user(?:\\s+|=))(?:\\$'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U(?:\\s+|=)?|--proxy-user(?:\\s+|=))(?:\\$'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n@@ -162,11 +162,15 @@\n \ts = replaceMatches(reHeader, s, func(s string, m []int) string {\n \t\tmatch := s[m[0]:m[1]]\n \t\tcolon := strings.IndexByte(match, ':')\n-\t\tquote := strings.IndexAny(match, \"\\\"'\")\n-\t\trawName := match[quote+1 : colon]\n+\t\tquote := strings.IndexAny(match[:colon], \"\\\"'\")\n+\t\tnameStart := quote + 1\n+\t\tif m[4] >= 0 {\n+\t\t\tnameStart = m[4] - m[0]\n+\t\t}\n+\t\trawName := match[nameStart:colon]\n \t\tname := strings.ToUpper(rawName)\n \t\tend := len(match)\n-\t\tif match[quote] == '\\'' || m[2] >= 0 {\n+\t\tif quote >= 0 && (match[quote] == '\\'' || m[2] >= 0) {\n \t\t\tend--\n \t\t}\n \t\tstart := colon + 1\n"
+      },
+      "executor/claudecode/attached_curl_headers_test.go": "package claudecode\n\nimport \"testing\"\n\nfunc TestRedactAttachedCurlHeaders(t *testing.T) {\n\tcases := []struct{ name, input, want string }{\n\t\t{\"escaped authorization\", `curl -HAuthorization:Bearer\\ topsecret123456 https://example.com`, `curl -HAuthorization:[redacted] https://example.com`},\n\t\t{\"authorization\", `curl -HAuthorization:topsecret123456 https://example.com`, `curl -HAuthorization:[redacted] https://example.com`},\n\t\t{\"token\", `curl -HToken:topsecret123456 https://example.com`, `curl -HToken:[redacted] https://example.com`},\n\t\t{\"secret\", `curl -HSecret:topsecret123456 https://example.com`, `curl -HSecret:[redacted] https://example.com`},\n\t\t{\"accept\", `curl -HAccept:application/json https://example.com`, `curl -HAccept:application/json https://example.com`},\n\t}\n\tfor _, tc := range cases {\n\t\tt.Run(tc.name, func(t *testing.T) {\n\t\t\tif got := redactSecrets(tc.input, nil); got != tc.want {\n\t\t\t\tt.Errorf(\"got %q, want %q\", got, tc.want)\n\t\t\t}\n\t\t})\n\t}\n}\n"
+    }
+  },
+  "wrong": [
+    {
+      "name": "escaped space leaves credential visible",
+      "scenario": "Redact sensitive attached values without losing the URL",
+      "step": "Then exec-claudecode-redact-attached-curl-headers: each command returns the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -169,6 +169,9 @@\n \t\t}\n \t\trawName := match[nameStart:colon]\n \t\tname := strings.ToUpper(rawName)\n+\t\tif m[4] >= 0 && strings.Contains(match, `\\ `) {\n+\t\t\treturn match\n+\t\t}\n \t\tend := len(match)\n \t\tif quote >= 0 && (match[quote] == '\\'' || m[2] >= 0) {\n \t\t\tend--\n"
+        }
+      }
+    },
+    {
+      "name": "unquoted redaction consumes the next argument",
+      "scenario": "Redact sensitive attached values without losing the URL",
+      "step": "Then exec-claudecode-redact-attached-curl-headers: each command returns the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -120,7 +120,7 @@\n const argValue = `\\$'(?:\\\\.|[^'\\\\])*'|\\\\\"(?:\\\\.|[^\"\\\\])*\\\\\"|\\\\'(?:\\\\.|[^'\\\\])*\\\\'|'[^']*'|\"(?:\\\\.|[^\"\\\\])*\"|[^\\s'\"` + \"`\" + `;&|()<>]+`\n \n var (\n-\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:(?:-H\\s*|--(?:proxy-)?header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')|-H([A-Za-z0-9_-]+):(?:\\\\[\\s\\S]|[^\\s\\\\'\"` + \"`\" + `;&|()<>])+)`)\n+\treHeader     = regexp.MustCompile(`(?i)(?:^|\\s)(?:(?:-H\\s*|--(?:proxy-)?header(?:\\s+|=))(?:\"[A-Za-z0-9_-]+:(?:\\\\[\\s\\S]|[^\"\\\\])*(?:(\")|\\\\?\\z)|'[A-Za-z0-9_-]+:[^'\\r\\n]*')|-H([A-Za-z0-9_-]+):(?:\\\\[\\s\\S]|[^\\s\\\\'\"` + \"`\" + `;&|()<>])+(?:\\s+\\S+)?)`)\n \trePair       = regexp.MustCompile(`(?i)([\"']?[A-Za-z0-9_.-]+[\"']?)(\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\\[redacted\\][^\\s,;}\\]\"']*|[^\\s,;}\\]\"']+)`)\n \treBasicAuth  = regexp.MustCompile(`(^|\\s)(?:-u(?:\\s+|=)?|--user(?:\\s+|=))(?:\\$'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n \treProxyAuth  = regexp.MustCompile(`(^|\\s)(?:-U(?:\\s+|=)?|--proxy-user(?:\\s+|=))(?:\\$'(?:\\\\[^:]|\\\\|[^'\\\\:])*:(?:\\\\.|[^'\\\\])*'|\"(?:\\\\[^:]|\\\\|[^\"\\\\:])*:(?:\\\\.|[^\"\\\\])*\"|'[^':]*:[^']*'|[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n"
+        }
+      }
+    },
+    {
+      "name": "plain attached Authorization bypasses header handling",
+      "scenario": "Redact sensitive attached values without losing the URL",
+      "step": "Then exec-claudecode-redact-attached-curl-headers: each command returns the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -169,6 +169,9 @@\n \t\t}\n \t\trawName := match[nameStart:colon]\n \t\tname := strings.ToUpper(rawName)\n+\t\tif m[4] >= 0 && name == \"AUTHORIZATION\" && !strings.Contains(match, `\\ `) {\n+\t\t\treturn match\n+\t\t}\n \t\tend := len(match)\n \t\tif quote >= 0 && (match[quote] == '\\'' || m[2] >= 0) {\n \t\t\tend--\n"
+        }
+      }
+    },
+    {
+      "name": "attached Token bypasses header handling",
+      "scenario": "Redact sensitive attached values without losing the URL",
+      "step": "Then exec-claudecode-redact-attached-curl-headers: each command returns the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -169,6 +169,9 @@\n \t\t}\n \t\trawName := match[nameStart:colon]\n \t\tname := strings.ToUpper(rawName)\n+\t\tif m[4] >= 0 && name == \"TOKEN\" {\n+\t\t\treturn match\n+\t\t}\n \t\tend := len(match)\n \t\tif quote >= 0 && (match[quote] == '\\'' || m[2] >= 0) {\n \t\t\tend--\n"
+        }
+      }
+    },
+    {
+      "name": "attached Secret bypasses header handling",
+      "scenario": "Redact sensitive attached values without losing the URL",
+      "step": "Then exec-claudecode-redact-attached-curl-headers: each command returns the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -169,6 +169,9 @@\n \t\t}\n \t\trawName := match[nameStart:colon]\n \t\tname := strings.ToUpper(rawName)\n+\t\tif m[4] >= 0 && name == \"SECRET\" {\n+\t\t\treturn match\n+\t\t}\n \t\tend := len(match)\n \t\tif quote >= 0 && (match[quote] == '\\'' || m[2] >= 0) {\n \t\t\tend--\n"
+        }
+      }
+    },
+    {
+      "name": "attached Accept is redacted",
+      "scenario": "Redact sensitive attached values without losing the URL",
+      "step": "Then exec-claudecode-redact-attached-curl-headers: each command returns the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -177,7 +177,7 @@\n \t\tfor start < end && (match[start] == ' ' || match[start] == '\\t') {\n \t\t\tstart++\n \t\t}\n-\t\tif name != \"COOKIE\" && name != \"SET-COOKIE\" && !strings.Contains(name, \"KEY\") && !strings.Contains(name, \"TOKEN\") && !strings.Contains(name, \"SECRET\") && !strings.Contains(name, \"AUTH\") && !secretNamed(rawName, match[start:end]) {\n+\t\tif !(m[4] >= 0 && name == \"ACCEPT\") && name != \"COOKIE\" && name != \"SET-COOKIE\" && !strings.Contains(name, \"KEY\") && !strings.Contains(name, \"TOKEN\") && !strings.Contains(name, \"SECRET\") && !strings.Contains(name, \"AUTH\") && !secretNamed(rawName, match[start:end]) {\n \t\t\treturn match\n \t\t}\n \t\treturn match[:start] + redactMark + match[end:]\n"
+        }
+      }
+    },
+    {
+      "name": "quoted header loses its closing quote",
+      "scenario": "Redact sensitive attached values without losing the URL",
+      "step": "Then exec-claudecode-redact-attached-curl-headers: each command returns the expected text:",
+      "files": {
+        "executor/claudecode/arguments.go": {
+          "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -170,7 +170,7 @@\n \t\trawName := match[nameStart:colon]\n \t\tname := strings.ToUpper(rawName)\n \t\tend := len(match)\n-\t\tif quote >= 0 && (match[quote] == '\\'' || m[2] >= 0) {\n+\t\tif quote >= 0 && m[2] >= 0 {\n \t\t\tend--\n \t\t}\n \t\tstart := colon + 1\n"
+        }
+      }
+    }
+  ]
+}

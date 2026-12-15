@@ -120,7 +120,7 @@ const authScheme = `[A-Za-z0-9!#$%&'*+.^_` + "`" + `|~-]+`
 const argValue = `\$'(?:\\.|[^'\\])*'|\\"(?:\\.|[^"\\])*\\"|\\'(?:\\.|[^'\\])*\\'|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"` + "`" + `;&|()<>]+`
 
 var (
-	reHeader     = regexp.MustCompile(`(?i)(?:^|\s)(?:-H\s*|--(?:proxy-)?header(?:\s+|=))(?:"[A-Za-z0-9_-]+:(?:\\[\s\S]|[^"\\])*(?:(")|\\?\z)|'[A-Za-z0-9_-]+:[^'\r\n]*')`)
+	reHeader     = regexp.MustCompile(`(?i)(?:^|\s)(?:(?:-H\s*|--(?:proxy-)?header(?:\s+|=))(?:"[A-Za-z0-9_-]+:(?:\\[\s\S]|[^"\\])*(?:(")|\\?\z)|'[A-Za-z0-9_-]+:[^'\r\n]*')|(?-i:-H)[A-Za-z0-9_-]+:(?:\\[\s\S]|[^\s\\'"` + "`" + `;&|()<>])+)`)
 	rePair       = regexp.MustCompile(`(?i)(["']?[A-Za-z0-9_.-]+["']?)(\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[redacted\][^\s,;}\]"']*|[^\s,;}\]"']+)`)
 	reBasicAuth  = regexp.MustCompile(`(^|\s)(?:-u(?:\s+|=)?|--user(?:\s+|=))(?:\$'(?:\\[^:]|\\|[^'\\:])*:(?:\\.|[^'\\])*'|"(?:\\[^:]|\\|[^"\\:])*:(?:\\.|[^"\\])*"|'[^':]*:[^']*'|[^\s:'"]*:[^\s'";&|()<>]*)`)
 	reProxyAuth  = regexp.MustCompile(`(^|\s)(?:-U(?:\s+|=)?|--proxy-user(?:\s+|=))(?:\$'(?:\\[^:]|\\|[^'\\:])*:(?:\\.|[^'\\])*'|"(?:\\[^:]|\\|[^"\\:])*:(?:\\.|[^"\\])*"|'[^':]*:[^']*'|[^\s:'"]*:[^\s'";&|()<>]*)`)
@@ -162,11 +162,15 @@ func redactSecrets(s string, envValues []string) string {
 	s = replaceMatches(reHeader, s, func(s string, m []int) string {
 		match := s[m[0]:m[1]]
 		colon := strings.IndexByte(match, ':')
-		quote := strings.IndexAny(match, "\"'")
-		rawName := match[quote+1 : colon]
+		quote := strings.IndexAny(match[:colon], "\"'")
+		nameStart := quote + 1
+		if quote < 0 {
+			nameStart = strings.Index(match, "-H") + 2
+		}
+		rawName := match[nameStart:colon]
 		name := strings.ToUpper(rawName)
 		end := len(match)
-		if match[quote] == '\'' || m[2] >= 0 {
+		if quote >= 0 && (match[quote] == '\'' || m[2] >= 0) {
 			end--
 		}
 		start := colon + 1

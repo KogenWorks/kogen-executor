@@ -1,0 +1,25 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+func TestAttachedCurlHeadersAcceptance(t *testing.T) {
+	var inputs []string
+	if err := json.NewDecoder(os.Stdin).Decode(&inputs); err != nil {
+		t.Fatalf("got input decode error %v, want a JSON array of commands", err)
+	}
+	outputs := make([]string, len(inputs))
+	for i, command := range inputs {
+		outputs[i] = redactSecrets(command, nil)
+	}
+	data, err := json.Marshal(outputs)
+	if err != nil {
+		t.Fatalf("got output encode error %v, want a JSON array of results", err)
+	}
+	if err := os.WriteFile(os.Args[len(os.Args)-1], data, 0600); err != nil {
+		t.Fatalf("got output write error %v, want the results file", err)
+	}
+}
