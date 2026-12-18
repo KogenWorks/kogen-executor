@@ -78,7 +78,7 @@ type hookInput struct {
 //
 // pretool denies Write/Edit/MultiEdit/NotebookEdit of a protected path, anything under a .git
 // directory and anything resolving outside the checkout, answering with the documented
-// PreToolUse deny JSON on stdout and exit 0 (the form observed to block under acceptEdits).
+// PreToolUse deny JSON on stdout and exit 0 (the form observed to block under bypassPermissions).
 // Any hook failure (no policy, unreadable input, unwritable log) exits 2, the documented
 // blocking code. The sentinel record is appended before the answer. posttool only records a
 // Bash observation and always exits 0. Nothing but the deny JSON is ever printed to stdout.

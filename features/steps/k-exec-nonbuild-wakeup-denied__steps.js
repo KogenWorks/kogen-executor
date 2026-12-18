@@ -39,7 +39,7 @@ func intentDenied(a []string) []string {
 }
 func intentExpected(n int,frame,schema string) []string {
  flag:="--session-id";if n==2 {flag="--resume"}
- a:=[]string{"-p",flag,"SESSION","--model","MODEL","--effort","EFFORT","--output-format","stream-json","--verbose","--include-hook-events","--permission-mode","acceptEdits","--permission-prompts","none","--allowedTools","Bash","--settings","SETTINGS","--setting-sources","project","--strict-mcp-config","--mcp-config","{\"mcpServers\":{}}","--no-chrome","--max-turns","150"}
+ a:=[]string{"-p",flag,"SESSION","--model","MODEL","--effort","EFFORT","--output-format","stream-json","--verbose","--include-hook-events","--permission-mode","bypassPermissions","--settings","SETTINGS","--setting-sources","project","--strict-mcp-config","--mcp-config","{\"mcpServers\":{}}","--no-chrome","--max-turns","150"}
  if n==1 {a=append(a,"--append-system-prompt",frame)}
  return append(a,"--json-schema",schema)
 }
@@ -54,7 +54,7 @@ func TestIntentNonbuildWakeup(t *testing.T) {
   if err:=intentCheck(o);err!=nil {t.Fatal(err)}
  } else {
   for _,role:=range spec.Roles {t.Run(role,func(t *testing.T){
-   denied:=[]string{spec.Wakeup};if role=="shape" {denied=append(append([]string{},spec.ShapeTools...),spec.Wakeup)}
+   denied:=[]string{spec.Wakeup}
    for _,n:=range spec.Rounds {
     a:=roleRoundArgs(role,"SCHEMA","SESSION",n,"MODEL","EFFORT","SETTINGS")
     if !reflect.DeepEqual(intentDenied(a),denied) {t.Errorf("%s round %d denials %q want %q",role,n,intentDenied(a),denied)}

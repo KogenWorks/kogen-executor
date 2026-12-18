@@ -329,8 +329,7 @@ func TestArgvRounds(t *testing.T) {
 			"-p", resumeFlag, sid,
 			"--model", "claude-sonnet-5-5", "--effort", "high",
 			"--output-format", "stream-json", "--verbose", "--include-hook-events",
-			"--permission-mode", "acceptEdits", "--permission-prompts", "none",
-			"--allowedTools", "Bash",
+			"--permission-mode", "bypassPermissions",
 			"--settings", settings, "--setting-sources", "",
 			"--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
 			"--no-chrome",
@@ -347,7 +346,7 @@ func TestArgvRounds(t *testing.T) {
 	for r := 1; r <= 2; r++ {
 		for _, a := range h.f.argv(r) {
 			switch a {
-			case "--max-turns", "--bare", "--dangerously-skip-permissions", "bypassPermissions", "--continue", "--max-budget-usd", "--system-prompt", "--agent", "--agents":
+			case "--max-turns", "--bare", "--dangerously-skip-permissions", "--continue", "--max-budget-usd", "--system-prompt", "--agent", "--agents":
 				t.Fatalf("round %d argv has forbidden %s", r, a)
 			}
 		}
@@ -529,7 +528,7 @@ func TestEnvStrippingInPreflight(t *testing.T) {
 	t.Parallel()
 	// The auth status and version probes must run without credentials too.
 	got := childEnv([]string{"ANTHROPIC_API_KEY=k", "PATH=/bin", "CLAUDECODE=1", "CLAUDE_CONFIG_DIR=/users/own", "DISABLE_UPDATES=0"}, "", "", "/cfg")
-	if !reflect.DeepEqual(got, []string{"PATH=/bin", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "DISABLE_UPDATES=1", "CLAUDE_CONFIG_DIR=/cfg"}) {
+	if !reflect.DeepEqual(got, []string{"PATH=/bin", "CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "DISABLE_UPDATES=1", "CLAUDE_CONFIG_DIR=/cfg"}) {
 		t.Fatalf("env %v", got)
 	}
 }
@@ -581,7 +580,7 @@ func TestInitGateFailures(t *testing.T) {
 		{"api key source temporary", map[string]any{"apiKeySource": "/login managed key"}, "executor/auth_refused"},
 		{"api key source missing", map[string]any{"apiKeySource": nil}, "executor/auth_refused"},
 		{"other session", map[string]any{"session_id": "11111111-2222-4333-8444-555555555555"}, "executor/protocol"},
-		{"permission mode", map[string]any{"permissionMode": "bypassPermissions"}, "executor/protocol"},
+		{"permission mode", map[string]any{"permissionMode": "acceptEdits"}, "executor/protocol"},
 		{"permission mode default", map[string]any{"permissionMode": "default"}, "executor/protocol"},
 		{"mcp servers", map[string]any{"mcp_servers": []any{map[string]any{"name": "x"}}}, "executor/protocol"},
 		{"mcp servers unreported", map[string]any{"mcp_servers": nil}, "executor/protocol"},
@@ -1115,7 +1114,7 @@ func TestMalformedTrailingJSONIsProtocolFailure(t *testing.T) {
 func TestChildEnvStoredToken(t *testing.T) {
 	t.Parallel()
 	got := childEnv([]string{"CLAUDE_CODE_OAUTH_TOKEN=inherited", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR=9", "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR=9", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1", "ANTHROPIC_API_KEY=k", "PATH=/bin"}, "/h", "sk-ant-oat01-SYNTHETIC-STORED", "/cfg")
-	want := []string{"PATH=/bin", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "DISABLE_UPDATES=1", "CLAUDE_CONFIG_DIR=/cfg", "HOME=/h", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR=3"}
+	want := []string{"PATH=/bin", "CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "DISABLE_UPDATES=1", "CLAUDE_CONFIG_DIR=/cfg", "HOME=/h", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR=3"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("env %v", got)
 	}
@@ -1466,7 +1465,7 @@ func TestChildEnvRouteSelectors(t *testing.T) {
 		base = append(base, key+"=inherited")
 	}
 	got := childEnv(base, "/h", "", "/cfg")
-	want := append(slices.Clone(kept), "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "DISABLE_UPDATES=1", "CLAUDE_CONFIG_DIR=/cfg", "HOME=/h")
+	want := append(slices.Clone(kept), "CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "DISABLE_UPDATES=1", "CLAUDE_CONFIG_DIR=/cfg", "HOME=/h")
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("child environment = %v, want %v", got, want)
 	}

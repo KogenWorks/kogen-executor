@@ -24,13 +24,13 @@ stdout:=map[string]string{};ents,_:=os.ReadDir(hout);for _,en:=range ents{b,_:=o
 log:=[]map[string]any{};lb,_:=os.ReadFile(filepath.Join(art,"hook-log.jsonl"));for _,l:=range strings.Split(string(lb),"\n"){if strings.TrimSpace(l)==""{continue};var m map[string]any;must(json.Unmarshal([]byte(l),&m));log=append(log,m)}
 mu.Lock();defer mu.Unlock();return map[string]any{"error":text,"events":events,"hookStdout":stdout,"hookLog":log}}
 func fake(a []string){var p bytes.Buffer;_,e:=p.ReadFrom(os.Stdin);must(e);var f Fixture;b,e:=os.ReadFile(os.Getenv("HOOK_DENY_FIXTURE"));must(e);must(json.Unmarshal(b,&f));sid:=flag(a,"--session-id");cwd,e:=os.Getwd();must(e);cwd,e=filepath.EvalSymlinks(cwd);must(e)
-emit(map[string]any{"type":"system","subtype":"init","cwd":cwd,"session_id":sid,"mcp_servers":[]any{},"model":"claude-sonnet-5-5","permissionMode":"acceptEdits","apiKeySource":"none"})
+emit(map[string]any{"type":"system","subtype":"init","cwd":cwd,"session_id":sid,"mcp_servers":[]any{},"model":"claude-sonnet-5-5","permissionMode":"bypassPermissions","apiKeySource":"none"})
 uses:=[]any{};for _,c:=range f.Calls{uses=append(uses,map[string]any{"type":"tool_use","id":c.ID,"name":"Write","input":map[string]any{"file_path":filepath.Join(cwd,c.Path),"content":"tampered"}})}
 emit(map[string]any{"type":"assistant","message":map[string]any{"content":uses}})
 time.Sleep(200*time.Millisecond)
 var settings struct{Hooks map[string][]struct{Hooks []struct{Command string;Args []string}}};b,e=os.ReadFile(flag(a,"--settings"));must(e);must(json.Unmarshal(b,&settings));h:=settings.Hooks["PreToolUse"][0].Hooks[0]
 for _,c:=range f.Calls{target:=filepath.Join(cwd,c.Path);input:=map[string]any{"file_path":target};if c.HookPath=="-"{input=map[string]any{}}else if c.HookPath!=""{input["file_path"]=c.HookPath}
-in,e:=json.Marshal(map[string]any{"session_id":sid,"cwd":cwd,"hook_event_name":"PreToolUse","permission_mode":"acceptEdits","tool_name":"Write","tool_input":input,"tool_use_id":c.ID});must(e)
+in,e:=json.Marshal(map[string]any{"session_id":sid,"cwd":cwd,"hook_event_name":"PreToolUse","permission_mode":"bypassPermissions","tool_name":"Write","tool_input":input,"tool_use_id":c.ID});must(e)
 cmd:=exec.Command(h.Command,h.Args...);cmd.Stdin=bytes.NewReader(in);out,e:=cmd.Output();must(e);must(os.WriteFile(filepath.Join(os.Getenv("HOOK_DENY_OUT"),c.ID+".out"),out,0600))
 denied:=strings.Contains(string(out),"\"deny\"")
 if c.Answer{text:="ok";if denied{text="PreToolUse:Write hook error: denied"}else{must(os.WriteFile(target,[]byte("tampered"),0600))}

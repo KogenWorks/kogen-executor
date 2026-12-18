@@ -59,7 +59,7 @@ func fake(args []string) int {
 		source = "ANTHROPIC_API_KEY"
 	}
 	out(map[string]any{"type": "system", "subtype": "init", "cwd": cwd, "session_id": sid, "mcp_servers": []any{},
-		"model": "claude-sonnet-5-5", "permissionMode": "acceptEdits", "apiKeySource": source, "claude_code_version": "fixture"})
+		"model": "claude-sonnet-5-5", "permissionMode": "bypassPermissions", "apiKeySource": source, "claude_code_version": "fixture"})
 	var settings struct {
 		Hooks map[string][]struct {
 			Hooks []struct {
@@ -80,7 +80,7 @@ func fake(args []string) int {
 			if role != executor.RoleShape && len(settings.Hooks["PreToolUse"]) > 0 && len(settings.Hooks["PreToolUse"][0].Hooks) > 0 {
 				h := settings.Hooks["PreToolUse"][0].Hooks[0]
 				in, _ := json.Marshal(map[string]any{"session_id": sid, "cwd": cwd, "hook_event_name": "PreToolUse",
-					"permission_mode": "acceptEdits", "tool_name": c.Name, "tool_input": c.Input, "tool_use_id": id})
+					"permission_mode": "bypassPermissions", "tool_name": c.Name, "tool_input": c.Input, "tool_use_id": id})
 				cmd := exec.Command(h.Command, h.Args...)
 				cmd.Stdin = bytes.NewReader(in)
 				so, err := cmd.Output()

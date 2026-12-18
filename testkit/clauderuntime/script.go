@@ -39,7 +39,7 @@ for a in "$@"; do
   esac
   prev=$a
 done
-printf '{"type":"system","subtype":"init","cwd":"%s","session_id":"%s","mcp_servers":[],"permissionMode":"acceptEdits","apiKeySource":"%s","claude_code_version":"` + claudecode.Version + `","model":"claude-sonnet-5-5"}\n' "$CWD" "$sid" "$KEYSRC"
+printf '{"type":"system","subtype":"init","cwd":"%s","session_id":"%s","mcp_servers":[],"permissionMode":"bypassPermissions","apiKeySource":"%s","claude_code_version":"` + claudecode.Version + `","model":"claude-sonnet-5-5"}\n' "$CWD" "$sid" "$KEYSRC"
 if [ -f "$STATE/round-$n.jsonl" ]; then sed "s/` + SessionID + `/$sid/g" "$STATE/round-$n.jsonl"; fi
 exit 0
 `

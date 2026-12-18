@@ -51,7 +51,7 @@ func TestStreamProfileCapture(t *testing.T) {
 					t.Fatalf("%s item %d: unknown string %q", pr.Name, i, x)
 				}
 				v = map[string]any{"type": "system", "subtype": "init", "cwd": checkout, "session_id": "@SID@", "mcp_servers": []any{},
-					"permissionMode": "acceptEdits", "apiKeySource": "none", "claude_code_version": claudecode.Version, "model": "claude-sonnet-5-5"}
+					"permissionMode": "bypassPermissions", "apiKeySource": "none", "claude_code_version": claudecode.Version, "model": "claude-sonnet-5-5"}
 			}
 			b, err := json.Marshal(v)
 			if err != nil {

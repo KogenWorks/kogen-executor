@@ -44,7 +44,7 @@ func fake(a []string) {
  var f struct { Role string;Name string;Mode string;Content any;Absent bool;Error bool }
  b,e:=os.ReadFile(os.Getenv("RESULT_FIXTURE"));must(e);must(json.Unmarshal(b,&f))
  sid:=flag(a,"--session-id");cwd,e:=os.Getwd();must(e);cwd,e=filepath.EvalSymlinks(cwd);must(e)
- emit(map[string]any{"type":"system","subtype":"init","cwd":cwd,"session_id":sid,"mcp_servers":[]any{},"model":"claude-sonnet-5-5","permissionMode":"acceptEdits","apiKeySource":"none","claude_code_version":"fixture"})
+ emit(map[string]any{"type":"system","subtype":"init","cwd":cwd,"session_id":sid,"mcp_servers":[]any{},"model":"claude-sonnet-5-5","permissionMode":"bypassPermissions","apiKeySource":"none","claude_code_version":"fixture"})
  input:=map[string]any{"file_path":"app.txt"}
  if f.Mode=="deny" { input["file_path"]=filepath.Join(filepath.Dir(cwd),"outside.txt") }
  emit(map[string]any{"type":"assistant","message":map[string]any{"content":[]any{map[string]any{"type":"tool_use","id":"t1","name":f.Name,"input":input}}}})
@@ -52,7 +52,7 @@ func fake(a []string) {
   var settings struct { Hooks map[string][]struct { Hooks []struct { Command string;Args []string } } }
   b,e:=os.ReadFile(flag(a,"--settings"));must(e);must(json.Unmarshal(b,&settings))
   h:=settings.Hooks["PreToolUse"][0].Hooks[0]
-  in,e:=json.Marshal(map[string]any{"session_id":sid,"cwd":cwd,"hook_event_name":"PreToolUse","permission_mode":"acceptEdits","tool_name":f.Name,"tool_input":input,"tool_use_id":"t1"});must(e)
+  in,e:=json.Marshal(map[string]any{"session_id":sid,"cwd":cwd,"hook_event_name":"PreToolUse","permission_mode":"bypassPermissions","tool_name":f.Name,"tool_input":input,"tool_use_id":"t1"});must(e)
   cmd:=exec.Command(h.Command,h.Args...);cmd.Stdin=bytes.NewReader(in);out,e:=cmd.Output();must(e)
   if !strings.Contains(string(out),"\"permissionDecision\":\"deny\"") { panic("fixture hook must deny") }
  }

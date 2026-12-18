@@ -65,7 +65,7 @@ func fake(args []string) int {
 		source = "ANTHROPIC_API_KEY"
 	}
 	out(map[string]any{"type": "system", "subtype": "init", "cwd": cwd, "session_id": sid, "mcp_servers": []any{},
-		"model": "claude-sonnet-5-5", "permissionMode": "acceptEdits", "apiKeySource": source, "claude_code_version": "fixture"})
+		"model": "claude-sonnet-5-5", "permissionMode": "bypassPermissions", "apiKeySource": source, "claude_code_version": "fixture"})
 	for i, c := range calls {
 		id := fmt.Sprintf("toolu_%d", i+1)
 		out(map[string]any{"type": "assistant", "session_id": sid, "message": map[string]any{"role": "assistant", "model": "claude-sonnet-5-5",

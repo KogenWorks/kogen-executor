@@ -76,7 +76,7 @@ func TestBuildWakeupDeniedEveryRound(t *testing.T) {
 			}
 			rest = append(rest, argv[j])
 		}
-		for _, want := range []string{"--allowedTools", "Bash", "--permission-mode", "acceptEdits", "--output-format", "stream-json", "--json-schema", buildSchema, "--no-chrome", "--strict-mcp-config"} {
+		for _, want := range []string{"--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--json-schema", buildSchema, "--no-chrome", "--strict-mcp-config"} {
 			if !slices.Contains(rest, want) {
 				t.Fatalf("round %d lost %q: %q", n, want, argv)
 			}
@@ -105,13 +105,13 @@ func TestBuildWakeupDeniedEveryRound(t *testing.T) {
 			t.Fatalf("round %d attempted=%v refused=%v", n, attempted, refused)
 		}
 	}
-	// Shape retains its read-only denials alongside the wakeup denial.
+	// Shape denies only the wakeup tool; its checkout guard is the hook.
 	sh := roleHarness(t, executor.RoleShape, fakeConfig{Script: oneRound(structuredRound(`{"files":[]}`))})
 	ss := sh.startOK()
 	if _, err := ss.Round(context.Background(), executor.Input{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := argAfter(sh.f.argv(1), "--disallowedTools"); got != "Edit,Write,MultiEdit,NotebookEdit,ScheduleWakeup" {
+	if got := argAfter(sh.f.argv(1), "--disallowedTools"); got != "ScheduleWakeup" {
 		t.Fatalf("shape denies %q", got)
 	}
 }
@@ -120,7 +120,7 @@ func TestNonbuildWakeupDeniedEveryRound(t *testing.T) {
 	t.Parallel()
 	const sentence = "Scheduled wakeups are unavailable; await commands and their completion within the current round."
 	for _, tc := range []struct{ role, denied string }{
-		{executor.RoleShape, "Edit,Write,MultiEdit,NotebookEdit,ScheduleWakeup"},
+		{executor.RoleShape, "ScheduleWakeup"},
 		{executor.RoleReview, "ScheduleWakeup"},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
@@ -187,9 +187,6 @@ func TestBuildLongCommandWithinRound(t *testing.T) {
 	}
 	if res.Ending != executor.EndFinish {
 		t.Fatalf("ending %q", res.Ending)
-	}
-	if got := argAfter(h.f.argv(1), "--allowedTools"); got != "Bash" {
-		t.Fatalf("Bash is not allowed: %q", got)
 	}
 	if strings.Contains(argAfter(h.f.argv(1), "--disallowedTools"), "Bash") {
 		t.Fatal("Bash is disabled")

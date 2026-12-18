@@ -255,8 +255,8 @@ func (r *roundRun) gate(ev map[string]any) error {
 	if sid, _ := ev["session_id"].(string); sid != r.s.sessionID {
 		return executor.Fail(executor.ReasonProtocol, "Claude Code runs session "+quoteBound(sid)+", not the requested "+r.s.sessionID)
 	}
-	if mode, _ := ev["permissionMode"].(string); mode != "acceptEdits" {
-		return executor.Fail(executor.ReasonProtocol, "Claude Code reports permission mode "+quoteBound(mode)+", not acceptEdits")
+	if mode, _ := ev["permissionMode"].(string); mode != "bypassPermissions" {
+		return executor.Fail(executor.ReasonProtocol, "Claude Code reports permission mode "+quoteBound(mode)+", not bypassPermissions")
 	}
 	if servers, ok := ev["mcp_servers"].([]any); !ok || len(servers) != 0 {
 		return executor.Fail(executor.ReasonProtocol, "Claude Code started with MCP servers or did not report them")

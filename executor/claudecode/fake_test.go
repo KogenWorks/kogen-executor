@@ -206,7 +206,7 @@ func fakeClaude(cfgPath string, args []string) int {
 
 	init := map[string]any{
 		"type": "system", "subtype": "init", "cwd": cwd, "session_id": sessionID, "mcp_servers": []any{},
-		"model": "claude-sonnet-5-5", "permissionMode": "acceptEdits", "apiKeySource": "none",
+		"model": "claude-sonnet-5-5", "permissionMode": "bypassPermissions", "apiKeySource": "none",
 		"claude_code_version": Version, "uuid": "00000000-0000-4000-8000-000000000001",
 	}
 	if rs.APIKeyAuth {
@@ -270,7 +270,7 @@ func fakeClaude(cfgPath string, args []string) int {
 			return "", 0
 		}
 		h := list[0].Hooks[0]
-		in["session_id"], in["cwd"], in["hook_event_name"], in["permission_mode"] = sessionID, cwd, event, "acceptEdits"
+		in["session_id"], in["cwd"], in["hook_event_name"], in["permission_mode"] = sessionID, cwd, event, "bypassPermissions"
 		inj, _ := json.Marshal(in)
 		cmd := exec.Command(h.Command, h.Args...)
 		cmd.Env = append(os.Environ(), "KOGEN_TEST_HOOK=1")

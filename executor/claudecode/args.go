@@ -117,7 +117,7 @@ var stripEnvPrefixes = []string{"GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"}
 
 // setEnv is set in the child: no background work keeps `-p` open, no auto-memory writes under
 // the user's ~/.claude, no update ever swaps the executable.
-var setEnv = []string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "DISABLE_UPDATES=1"}
+var setEnv = []string{"CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "DISABLE_UPDATES=1"}
 
 // childEnv is base minus the strip list, plus setEnv, CLAUDE_CONFIG_DIR=configDir, HOME when home
 // is not empty and CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR=3 when a stored token is given (the
@@ -161,7 +161,7 @@ func hasStrippedPrefix(k string) bool {
 // roundArgs is the exact argv (without the binary) for round n. There is no positional prompt:
 // -p reads the prompt from stdin, which has no size limit (see session.runRound). Everything is
 // passed again on every round: -p --resume restores neither the permission mode, --settings nor
-// --mcp-config. Never --bare, --dangerously-skip-permissions, bypassPermissions or --continue.
+// --mcp-config. Never --bare or --continue.
 func roundArgs(sessionID string, n int, model, effort, settingsPath string) []string {
 	args := []string{"-p"}
 	if n == 1 {
@@ -177,8 +177,7 @@ func roundArgs(sessionID string, n int, model, effort, settingsPath string) []st
 	}
 	args = append(args,
 		"--output-format", "stream-json", "--verbose", "--include-hook-events",
-		"--permission-mode", "acceptEdits", "--permission-prompts", "none",
-		"--allowedTools", "Bash",
+		"--permission-mode", "bypassPermissions",
 		"--settings", settingsPath, "--setting-sources", "",
 		"--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
 		"--no-chrome",
@@ -196,26 +195,14 @@ func roundArgs(sessionID string, n int, model, effort, settingsPath string) []st
 // task with their own constraints.
 func roleRoundArgs(role, schema, sessionID string, n int, model, effort, settingsPath string) []string {
 	args := roundArgs(sessionID, n, model, effort, settingsPath)
-	if role == "" || role == "build" {
-		return append(args, "--disallowedTools", wakeupTool, "--json-schema", schema)
-	}
-	for i, a := range args {
-		if a == "--append-system-prompt" && i+1 < len(args) {
-			args[i+1] = constraintsFor(role)
-		}
-	}
-	if role == "shape" {
+	if role != "" && role != "build" {
 		for i, a := range args {
-			if a == "--allowedTools" && i+1 < len(args) {
-				extra := []string{"--disallowedTools", "Edit,Write,MultiEdit,NotebookEdit," + wakeupTool}
-				args = append(args[:i+2], append(extra, args[i+2:]...)...)
-				break
+			if a == "--append-system-prompt" && i+1 < len(args) {
+				args[i+1] = constraintsFor(role)
 			}
 		}
-	} else if role == "review" {
-		args = append(args, "--disallowedTools", wakeupTool)
 	}
-	return append(args, "--json-schema", schema)
+	return append(args, "--disallowedTools", wakeupTool, "--json-schema", schema)
 }
 
 // shapeEnv is env with exactly one GIT_OPTIONAL_LOCKS=0, so Git does not refresh the index

@@ -55,7 +55,7 @@ func child(a []string) {
 	must(e)
 	cwd, e = filepath.EvalSymlinks(cwd)
 	must(e)
-	emit(map[string]any{"type": "system", "subtype": "init", "cwd": cwd, "session_id": sid, "mcp_servers": []any{}, "model": "claude-sonnet-5-5", "permissionMode": "acceptEdits", "apiKeySource": "none", "claude_code_version": "fixture"})
+	emit(map[string]any{"type": "system", "subtype": "init", "cwd": cwd, "session_id": sid, "mcp_servers": []any{}, "model": "claude-sonnet-5-5", "permissionMode": "bypassPermissions", "apiKeySource": "none", "claude_code_version": "fixture"})
 	_, e = io.WriteString(os.Stderr, strings.Repeat("e", c.Stderr))
 	must(e)
 	emit(map[string]any{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "session_id": sid, "result": "done", "terminal_reason": "completed", "total_cost_usd": 0.1, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1}})

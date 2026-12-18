@@ -10,7 +10,7 @@ if len(a)>0&&a[0]=="hook"{os.Exit(claudecode.RunHook(a[1:],os.Stdin,os.Stdout,os
 if len(a)>0&&a[0]=="--version"{fmt.Println(claudecode.Version+" (Claude Code)");return}
 if len(a)>0&&a[0]=="auth"{fmt.Println("{\"loggedIn\":true,\"authMethod\":\"claude.ai\",\"apiProvider\":\"firstParty\"}");return}
 if len(a)>0&&a[0]=="-p"{var p bytes.Buffer;_,e:=p.ReadFrom(os.Stdin);must(e);sid:="";for i,s:=range a{if s=="--session-id"{sid=a[i+1]}};cwd,e:=os.Getwd();must(e);cwd,e=filepath.EvalSymlinks(cwd);must(e)
-emit(map[string]any{"type":"system","subtype":"init","cwd":cwd,"session_id":sid,"mcp_servers":[]any{},"model":"claude-sonnet-5-5","permissionMode":"acceptEdits","apiKeySource":"none","claude_code_version":"fixture"})
+emit(map[string]any{"type":"system","subtype":"init","cwd":cwd,"session_id":sid,"mcp_servers":[]any{},"model":"claude-sonnet-5-5","permissionMode":"bypassPermissions","apiKeySource":"none","claude_code_version":"fixture"})
 var f map[string]any;b,e:=os.ReadFile(os.Getenv("DENIAL_FIXTURE"));must(e);must(json.Unmarshal(b,&f));r:=map[string]any{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":sid,"result":"done","terminal_reason":"completed","usage":map[string]any{"input_tokens":10,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":2}}
 for k,v:=range f{r[k]=v};emit(r);return}
 tmp,e:=os.MkdirTemp("","denials-");must(e);defer os.RemoveAll(tmp);root:=filepath.Join(tmp,"root");home:=filepath.Join(tmp,"home");must(os.MkdirAll(root,0700));must(os.MkdirAll(claudecode.RuntimeDir(home),0700));exe,e:=os.Executable();must(e);must(os.Symlink(exe,claudecode.RuntimePath(home)))

@@ -22,14 +22,14 @@ var mu sync.Mutex;events:=[]map[string]any{};adapter:=claudecode.New(claudecode.
 s,e:=adapter.Start(context.Background(),executor.Task{Role:executor.RoleBuild,Root:root,Home:home,Dir:filepath.Join(tmp,"artifacts"),Model:"claude-sonnet-5-5",Effort:"high",RunID:"unanswered-order",MaxRounds:1,Schema:[]byte("{\"type\":\"object\"}"),Brief:executor.Brief{Stable:"synthetic unanswered order"}},func(v map[string]any){mu.Lock();defer mu.Unlock();events=append(events,v)});must(e);defer s.Close()
 out,err:=s.Round(context.Background(),executor.Input{});text:="";if err!=nil{text=err.Error()};mu.Lock();defer mu.Unlock();return map[string]any{"error":text,"ending":out.Ending,"events":events}}
 func fake(a []string){var p bytes.Buffer;_,e:=p.ReadFrom(os.Stdin);must(e);f:=load(os.Getenv("UNANSWERED_ORDER_FIXTURE"));sid:=flag(a,"--session-id");cwd,e:=os.Getwd();must(e);cwd,e=filepath.EvalSymlinks(cwd);must(e)
-emit(map[string]any{"type":"system","subtype":"init","cwd":cwd,"session_id":sid,"mcp_servers":[]any{},"model":"claude-sonnet-5-5","permissionMode":"acceptEdits","apiKeySource":"none"})
+emit(map[string]any{"type":"system","subtype":"init","cwd":cwd,"session_id":sid,"mcp_servers":[]any{},"model":"claude-sonnet-5-5","permissionMode":"bypassPermissions","apiKeySource":"none"})
 uses:=[]any{};for _,c:=range f.Calls{uses=append(uses,map[string]any{"type":"tool_use","id":c.ID,"name":"Write","input":map[string]any{"file_path":filepath.Join(cwd,c.ID+".txt")}})}
 emit(map[string]any{"type":"assistant","message":map[string]any{"content":uses}})
 // Allow the adapter to consume the tool_use snapshots before mutating the targets.
 time.Sleep(200*time.Millisecond)
 var settings struct{Hooks map[string][]struct{Hooks []struct{Command string;Args []string}}};b,e:=os.ReadFile(flag(a,"--settings"));must(e);must(json.Unmarshal(b,&settings));h:=settings.Hooks["PreToolUse"][0].Hooks[0]
 for _,c:=range f.Calls{target:=filepath.Join(cwd,c.ID+".txt")
-if c.Decision=="allow"{in,e:=json.Marshal(map[string]any{"session_id":sid,"cwd":cwd,"hook_event_name":"PreToolUse","permission_mode":"acceptEdits","tool_name":"Write","tool_input":map[string]any{"file_path":target},"tool_use_id":c.ID});must(e);cmd:=exec.Command(h.Command,h.Args...);cmd.Stdin=bytes.NewReader(in);out,e:=cmd.Output();must(e);if len(bytes.TrimSpace(out))!=0{panic("allow hook should be silent: "+string(out))}}
+if c.Decision=="allow"{in,e:=json.Marshal(map[string]any{"session_id":sid,"cwd":cwd,"hook_event_name":"PreToolUse","permission_mode":"bypassPermissions","tool_name":"Write","tool_input":map[string]any{"file_path":target},"tool_use_id":c.ID});must(e);cmd:=exec.Command(h.Command,h.Args...);cmd.Stdin=bytes.NewReader(in);out,e:=cmd.Output();must(e);if len(bytes.TrimSpace(out))!=0{panic("allow hook should be silent: "+string(out))}}
 if c.Changed{must(os.WriteFile(target,[]byte("created by fake"),0600))}}
 emit(map[string]any{"type":"result","subtype":"success","is_error":false,"session_id":sid,"result":"done","terminal_reason":"completed","num_turns":1,"permission_denials":[]any{}})}
 `;

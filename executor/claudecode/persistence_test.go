@@ -320,7 +320,7 @@ func TestRoundFailureOutranksPersistenceFailure(t *testing.T) {
 				time.AfterFunc(500*time.Millisecond, cancel)
 				return ctx, cancel
 			}},
-		{"protocol", executor.RoleBuild, "executor/protocol", `Claude Code reports permission mode "default", not acceptEdits`,
+		{"protocol", executor.RoleBuild, "executor/protocol", `Claude Code reports permission mode "default", not bypassPermissions`,
 			fakeConfig{Script: oneRound(finishRound), Init: map[string]any{"permissionMode": "default"}, Auth: goodAuth}, nil},
 		{"usage limit", executor.RoleBuild, "executor/usage_limit", `Claude Code reported an error result: subtype "success", terminal reason "api_error"`,
 			fakeConfig{Script: oneRound(finishRound), Init: tokenInitEvent, Auth: goodAuth, AssistantError: "rate_limit",
