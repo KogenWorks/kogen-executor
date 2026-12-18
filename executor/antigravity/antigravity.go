@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os/exec"
 	"strings"
@@ -86,7 +87,7 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	if stream {
 		text := s.render(s.task.Role, prompt)
 		if len(text) > promptLimit {
-			return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "agy prompt exceeds the 131072-byte tested limit; split the task before sending")
+			return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, fmt.Sprintf("agy %s prompt for session %s (%d bytes) exceeds the %d-byte limit", s.task.Role, s.handle.SessionID, len(text), promptLimit))
 		}
 		cmd.Stdin = inputFor(text)
 		var err error

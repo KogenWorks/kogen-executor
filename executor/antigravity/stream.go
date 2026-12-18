@@ -7,7 +7,12 @@ import (
 	"io"
 )
 
-const promptLimit = 128 * 1024
+// promptLimit is a sanity bound on a stream-json prompt sent over agy's stdin
+// pipe, which has no argv size limit. The previous 131072-byte cap was only
+// the largest size that had been tested, not an input limit of agy; 16 MiB
+// matches claudecode's sanity bound and covers Kogen's 524288-byte review
+// ceiling plus framing.
+const promptLimit = 16 << 20
 
 func (adapter) FirstPromptLimit(string) int { return promptLimit }
 

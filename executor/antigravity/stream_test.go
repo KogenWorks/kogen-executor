@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -106,23 +107,160 @@ func TestStreamReadEvidence(t *testing.T) {
 	}
 }
 
+func TestLargeStreamPrompts(t *testing.T) {
+	root := t.TempDir()
+	script := `#!/bin/sh
+if [ "$1" = "--version" ]; then
+  echo "1.0.0-fake"
+  exit 0
+fi
+/bin/cat > "$STDIN_OUT"
+echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"conv-large","structured_output":{"check":"ok"},"usage":{"input_tokens":100,"output_tokens":10,"cache_read_tokens":5}}}'
+`
+	if err := os.WriteFile(filepath.Join(root, "agy"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root)
+
+	ex := NewReadOnly()
+	a := adapter{readOnly: true}
+	cases := []struct {
+		name       string
+		size       int
+		exactLimit bool
+	}{
+		{"200000_bytes", 200000, false},
+		{"524288_review_ceiling", 524288, false},
+		{"exact_prompt_limit", promptLimit, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stdinPath := filepath.Join(root, "stdin-"+tc.name+".json")
+			t.Setenv("STDIN_OUT", stdinPath)
+
+			brief := executor.Brief{Stable: "check:" + tc.name}
+			if tc.exactLimit {
+				brief.Dynamic = strings.Repeat("a", promptLimit-a.FirstPromptBytes(executor.RoleShape, brief))
+			} else {
+				marker := "END-" + tc.name
+				brief.Dynamic = strings.Repeat("a", tc.size-len(marker)) + marker
+			}
+			wantContent := a.render(executor.RoleShape, brief.Stable+"\n\n"+brief.Dynamic)
+			if tc.exactLimit && len(wantContent) != 16<<20 {
+				t.Fatalf("rendered prompt length got %d, want %d", len(wantContent), 16<<20)
+			}
+
+			task := executor.Task{
+				Role:   executor.RoleShape,
+				Root:   root,
+				Model:  "test-model",
+				Effort: "low",
+				Schema: json.RawMessage(`{"type":"object"}`),
+				Brief:  brief,
+			}
+			s, err := ex.Start(context.Background(), task, nil)
+			if err != nil {
+				t.Fatalf("start got error %v, want nil", err)
+			}
+			t.Cleanup(func() { _ = s.Close() })
+
+			res, err := s.Round(context.Background(), executor.Input{})
+			if err != nil {
+				t.Fatalf("round got error %v, want nil", err)
+			}
+			if res.Ending != executor.EndFinish || string(res.Structured) != `{"check":"ok"}` || res.Usage.State != executor.UsageComplete {
+				t.Fatalf("round result got %+v, want finish with structured {\"check\":\"ok\"} and complete usage", res)
+			}
+			raw, err := os.ReadFile(stdinPath)
+			if err != nil {
+				t.Fatalf("read stdin capture got %v, want nil", err)
+			}
+			var v struct {
+				Event   string
+				Message struct{ Role, Content string }
+			}
+			if err := json.Unmarshal(raw, &v); err != nil {
+				t.Fatalf("unmarshal stdin got %v, want valid JSON", err)
+			}
+			if v.Event != "user" || v.Message.Role != "user" || strings.Count(string(raw), "\n") != 1 || v.Message.Content != wantContent {
+				t.Fatalf("stdin got event=%q role=%q newlines=%d content_len=%d, want event=%q role=%q newlines=1 content_len=%d",
+					v.Event, v.Message.Role, strings.Count(string(raw), "\n"), len(v.Message.Content), "user", "user", len(wantContent))
+			}
+		})
+	}
+}
+
 func TestPromptLimit(t *testing.T) {
-	for _, role := range []string{executor.RoleShape, executor.RoleBuild, executor.RoleReview} {
-		for _, a := range []adapter{{}, {readOnly: true}} {
+	bin := t.TempDir()
+	script := `#!/bin/sh
+if [ "$1" = "--version" ]; then
+  echo "1.0.0-fake"
+  exit 0
+fi
+echo invoked > "$MARKER"
+exit 9
+`
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+
+	cases := []struct {
+		name     string
+		role     string
+		readOnly bool
+	}{
+		{"shape_rw", executor.RoleShape, false},
+		{"shape_ro", executor.RoleShape, true},
+		{"build_rw", executor.RoleBuild, false},
+		{"build_ro", executor.RoleBuild, true},
+		{"review_rw", executor.RoleReview, false},
+		{"review_ro", executor.RoleReview, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a := adapter{readOnly: tc.readOnly}
+			if got := a.FirstPromptLimit(tc.role); got != 16<<20 {
+				t.Fatalf("FirstPromptLimit(%q) got %d, want %d", tc.role, got, 16<<20)
+			}
 			b := executor.Brief{Stable: "α", Dynamic: "β"}
-			b.Dynamic += strings.Repeat("x", promptLimit-a.FirstPromptBytes(role, b))
-			rendered := a.render(role, b.Stable+"\n\n"+b.Dynamic)
-			if a.FirstPromptBytes(role, b) != len(rendered) || len(rendered) != a.FirstPromptLimit(role) {
-				t.Fatal("size mismatch")
+			b.Dynamic += strings.Repeat("x", promptLimit-a.FirstPromptBytes(tc.role, b))
+			rendered := a.render(tc.role, b.Stable+"\n\n"+b.Dynamic)
+			if a.FirstPromptBytes(tc.role, b) != len(rendered) || len(rendered) != a.FirstPromptLimit(tc.role) {
+				t.Fatalf("size got FirstPromptBytes=%d rendered=%d, want %d", a.FirstPromptBytes(tc.role, b), len(rendered), a.FirstPromptLimit(tc.role))
 			}
 			if a.readOnly && !strings.Contains(rendered, "Do not edit") {
 				t.Fatal("read only instruction missing")
 			}
+
 			b.Dynamic += "x"
-			s := session{adapter: a, task: executor.Task{Role: role, Brief: b, Root: t.TempDir(), Schema: json.RawMessage("{}")}}
-			if _, err := s.Round(context.Background(), executor.Input{}); err == nil || !strings.Contains(err.Error(), "exceeds") {
-				t.Fatalf("%s %v", role, err)
+			wantSize := promptLimit + 1
+			marker := filepath.Join(t.TempDir(), "invoked")
+			t.Setenv("MARKER", marker)
+			task := executor.Task{Role: tc.role, Brief: b, Root: t.TempDir(), Schema: json.RawMessage("{}")}
+			s, err := a.Start(context.Background(), task, nil)
+			if err != nil {
+				t.Fatalf("start got error %v, want nil", err)
 			}
-		}
+			t.Cleanup(func() { _ = s.Close() })
+
+			res, err := s.Round(context.Background(), executor.Input{})
+			e, ok := sys.AsError(err)
+			if !ok || e.Class != "executor" || e.Reason != executor.ReasonProtocol {
+				t.Fatalf("error got %v, want executor/protocol", err)
+			}
+			if !reflect.DeepEqual(res, executor.RoundResult{}) {
+				t.Fatalf("result got %+v, want empty RoundResult", res)
+			}
+			if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+				t.Fatalf("agy invocation marker got %v, want absent", statErr)
+			}
+			msg := err.Error()
+			for _, want := range []string{tc.role, s.Handle().SessionID, strconv.Itoa(wantSize), strconv.Itoa(promptLimit)} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("error %q missing %q", msg, want)
+				}
+			}
+		})
 	}
 }
