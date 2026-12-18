@@ -56,6 +56,16 @@ configuration files are never touched.
 See the [environment configuration policy](docs/configuration.md) and the
 [executor environment contract](docs/executor-contract.md) for inherited variables.
 
+## Live contract test
+
+`executor/live` drives each real agent binary through the executor's own Go API, one test per role, in a temporary Git repository: it checks that a shell command ran, that the file edit happened (Shape must leave the checkout clean), that a valid structured submission came back and that usage was reported. It is skipped unless `KOGEN_LIVE_EXECUTORS` names executors (`antigravity`, `antigravity-claude`, `claude-code`, comma separated). It needs the agent installed and signed in, and spends a little of that account's allowance on the cheapest model and low effort.
+
+```sh
+KOGEN_LIVE_EXECUTORS=antigravity go test -count=1 -v ./executor/live
+```
+
+Run it after any change to how an executor starts its agent.
+
 ## Public setup
 
 Install Go 1.27.2, then clone and download the public dependencies:
