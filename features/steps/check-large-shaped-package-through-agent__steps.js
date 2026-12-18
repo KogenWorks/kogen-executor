@@ -138,7 +138,7 @@ Then('check-large-shaped-package-through-agent: the check completes with its str
   const parsed = JSON.parse(this.driverResult.stdout);
   assert.equal(parsed.result.verdict, 'pass');
   assert.equal(parsed.read_only_instruction, true);
-  assert.equal(parsed.plan_mode, true);
+  assert.equal(parsed.skip_permissions, true);
   assert.equal(parsed.usage_state, 'complete');
 });
 

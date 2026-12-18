@@ -86,7 +86,7 @@ func TestResumeShapeQuestion(t *testing.T) {
 		t.Fatalf("unexpected resumed result: %+v", r)
 	}
 	args, err := os.ReadFile(filepath.Join(task.Root, "arguments"))
-	if err != nil || !strings.Contains(string(args), "--conversation\nsaved-id\n--mode\nplan\n") {
+	if err != nil || !strings.Contains(string(args), "--conversation\nsaved-id\n--dangerously-skip-permissions\n") {
 		t.Fatal("wrong conversation or mode")
 	}
 	answer, err := os.ReadFile(filepath.Join(task.Root, "answer"))

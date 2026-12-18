@@ -44,7 +44,7 @@ func TestLongPromptAndFailedUsage(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "agy"), []byte(`#!/bin/sh
 case "$*" in *--disable-slash-commands*|*secret-brief*) exit 3;; esac
-case "$*" in *"--input-format stream-json"*"--output-format stream-json"*"--mode plan"*) ;; *) exit 2;; esac
+case "$*" in *"--input-format stream-json"*"--output-format stream-json"*"--dangerously-skip-permissions"*) ;; *) exit 2;; esac
 /bin/cat > stdin.json
 echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"one","denied_actions":[{"action":"command"}],"usage":{"input_tokens":138,"output_tokens":7,"cache_read_tokens":33}}}'
 `), 0755); err != nil {
@@ -122,8 +122,8 @@ echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"conv-lar
 	}
 	t.Setenv("PATH", root)
 
-	ex := NewReadOnly()
-	a := adapter{readOnly: true}
+	ex := New()
+	a := adapter{}
 	cases := []struct {
 		name       string
 		size       int
@@ -206,20 +206,16 @@ exit 9
 	t.Setenv("PATH", bin)
 
 	cases := []struct {
-		name     string
-		role     string
-		readOnly bool
+		name string
+		role string
 	}{
-		{"shape_rw", executor.RoleShape, false},
-		{"shape_ro", executor.RoleShape, true},
-		{"build_rw", executor.RoleBuild, false},
-		{"build_ro", executor.RoleBuild, true},
-		{"review_rw", executor.RoleReview, false},
-		{"review_ro", executor.RoleReview, true},
+		{"shape", executor.RoleShape},
+		{"build", executor.RoleBuild},
+		{"review", executor.RoleReview},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			a := adapter{readOnly: tc.readOnly}
+			a := adapter{}
 			if got := a.FirstPromptLimit(tc.role); got != 16<<20 {
 				t.Fatalf("FirstPromptLimit(%q) got %d, want %d", tc.role, got, 16<<20)
 			}
@@ -229,7 +225,7 @@ exit 9
 			if a.FirstPromptBytes(tc.role, b) != len(rendered) || len(rendered) != a.FirstPromptLimit(tc.role) {
 				t.Fatalf("size got FirstPromptBytes=%d rendered=%d, want %d", a.FirstPromptBytes(tc.role, b), len(rendered), a.FirstPromptLimit(tc.role))
 			}
-			if a.readOnly && !strings.Contains(rendered, "Do not edit") {
+			if tc.role == executor.RoleShape && !strings.Contains(rendered, "do not edit") {
 				t.Fatal("read only instruction missing")
 			}
 
@@ -262,5 +258,18 @@ exit 9
 				}
 			}
 		})
+	}
+}
+
+func TestInitPermissionMode(t *testing.T) {
+	init := func(mode string) string {
+		return `{"event":"init","init":{"permission_mode":"` + mode + `"}}` + "\n" + `{"event":"result","result":{"status":"SUCCESS"}}`
+	}
+	var got map[string]any
+	if _, err := finalResult(strings.NewReader(init("always-proceed")), func(e map[string]any) { got = e }); err != nil || got["permission_mode"] != "always-proceed" {
+		t.Fatal(err, got)
+	}
+	if _, err := finalResult(strings.NewReader(init("request-review")), nil); err == nil || !strings.Contains(err.Error(), "request-review") {
+		t.Fatal("accepted a session that asks for review", err)
 	}
 }

@@ -21,9 +21,9 @@ func (a adapter) FirstPromptBytes(role string, b executor.Brief) int {
 }
 
 func (a adapter) render(role, prompt string) string {
-	instructions := "You are running a headless Kogen task. Do not use Bash, shell commands, subagents, or tools requiring confirmation. Inspect only this checkout with built-in read, list and search tools. Do not load skills, plugins or files outside this checkout. "
-	if a.readOnly || role == executor.RoleShape {
-		instructions += "Do not edit any files or wait for plan approval. "
+	instructions := "You are running a headless Kogen task. Work only in this checkout. Do not load skills, plugins or files outside it. "
+	if role == executor.RoleShape {
+		instructions += "This checkout is read-only for you: do not edit, create or delete any file. "
 	} else {
 		instructions += "Use built-in file editing tools for permitted changes. Kogen runs the checks. "
 	}
@@ -51,7 +51,10 @@ func finalResult(src io.Reader, emit executor.Sink) (json.RawMessage, error) {
 					Error  json.RawMessage       `json:"error"`
 				} `json:"tool_info"`
 			} `json:"step_update"`
-			Event  string          `json:"event"`
+			Event string `json:"event"`
+			Init  struct {
+				PermissionMode string `json:"permission_mode"`
+			} `json:"init"`
 			Result json.RawMessage `json:"result"`
 		}
 		err := d.Decode(&e)
@@ -60,6 +63,14 @@ func finalResult(src io.Reader, emit executor.Sink) (json.RawMessage, error) {
 		}
 		if err != nil || e.Event == "" || len(result) != 0 {
 			return nil, executor.Fail(executor.ReasonProtocol, "invalid agy event stream")
+		}
+		if e.Event == "init" {
+			if e.Init.PermissionMode != "always-proceed" {
+				return nil, executor.Fail(executor.ReasonProtocol, "agy reports permission mode "+e.Init.PermissionMode+", not always-proceed")
+			}
+			if emit != nil {
+				emit(map[string]any{"event": "executor_init", "executor": executor.Antigravity, "permission_mode": e.Init.PermissionMode})
+			}
 		}
 		step := e.Step
 		if emit != nil && e.Event == "step_update" && step.Kind == "tool" && step.State == "DONE" && step.Tool == "read_file" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte("null"))) && step.Info.Params.Path != "" {

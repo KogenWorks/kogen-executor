@@ -76,7 +76,7 @@ printf '{"event":"result","result":{"status":"SUCCESS","conversation_id":"conv-1
 	}
 
 	results := make(map[string]json.RawMessage, len(cases))
-	ex := antigravity.NewReadOnly()
+	ex := antigravity.New()
 	for _, tc := range cases {
 		os.Setenv("FAKE_OUT", tc.fakeOut)
 		os.Setenv("STDIN_OUT", tc.stdinOut)
@@ -143,7 +143,7 @@ exit 9
 	os.Setenv("PATH", root+":"+os.Getenv("PATH"))
 	os.Setenv("MARKER", marker)
 
-	ex := antigravity.NewReadOnly()
+	ex := antigravity.New()
 	limiter, ok := ex.(promptLimiter)
 	if !ok {
 		return fmt.Errorf("antigravity adapter does not implement FirstPromptLimit")
@@ -224,7 +224,7 @@ echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"conv-sma
 	os.Setenv("STDIN_OUT", stdinFile)
 
 	payload := strings.Repeat("s", 4096)
-	ex := antigravity.NewReadOnly()
+	ex := antigravity.New()
 	task := executor.Task{
 		Role:   executor.RoleShape,
 		Root:   root,
@@ -264,7 +264,7 @@ echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"conv-sma
 	out := map[string]any{
 		"result":                res.Structured,
 		"read_only_instruction": strings.Contains(msg.Message.Content, "Do not edit any files"),
-		"plan_mode":             strings.Contains(string(rawArgs), "--mode\nplan\n"),
+		"skip_permissions":      strings.Contains(string(rawArgs), "--dangerously-skip-permissions\n") && !strings.Contains(string(rawArgs), "--mode\n"),
 		"usage_state":           res.Usage.State,
 	}
 	return json.NewEncoder(os.Stdout).Encode(out)
