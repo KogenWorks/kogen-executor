@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -76,6 +77,7 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	}
 	cmd := exec.Command("agy", args...)
 	cmd.Dir = s.task.Root
+	cmd.Env = roundEnv(os.Environ())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var out bytes.Buffer
 	var pipe io.ReadCloser
@@ -188,6 +190,22 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	}
 	return result, nil
 }
+
+const forceFileTokenStorageEnv = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"
+
+func roundEnv(base []string) []string {
+	prefix := forceFileTokenStorageEnv + "="
+	for _, kv := range base {
+		if strings.HasPrefix(kv, prefix) {
+			return append([]string(nil), base...)
+		}
+	}
+	env := make([]string, len(base)+1)
+	copy(env, base)
+	env[len(base)] = prefix + "1"
+	return env
+}
+
 func contextError(ctx context.Context) error {
 	if ctx.Err() == context.DeadlineExceeded {
 		return executor.Fail(executor.ReasonDeadline, "agy deadline passed")

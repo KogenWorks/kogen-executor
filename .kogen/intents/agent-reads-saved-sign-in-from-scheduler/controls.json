@@ -1,0 +1,72 @@
+{
+  "correct": {
+    "files": {
+      "executor/antigravity/antigravity.go": {
+        "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -8,7 +8,9 @@ import (\n \t\"encoding/json\"\n \t\"fmt\"\n \t\"io\"\n+\t\"os\"\n \t\"os/exec\"\n+\t\"slices\"\n \t\"strings\"\n \t\"syscall\"\n \n@@ -76,6 +78,7 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR\n \t}\n \tcmd := exec.Command(\"agy\", args...)\n \tcmd.Dir = s.task.Root\n+\tcmd.Env = roundEnv(os.Environ())\n \tcmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}\n \tvar out bytes.Buffer\n \tvar pipe io.ReadCloser\n@@ -194,3 +197,15 @@ func contextError(ctx context.Context) error {\n \t}\n \treturn executor.Fail(executor.ReasonInterrupted, \"agy interrupted\")\n }\n+\n+const forceFileTokenStorageEnv = \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE\"\n+\n+func roundEnv(base []string) []string {\n+\tprefix := forceFileTokenStorageEnv + \"=\"\n+\tfor _, kv := range base {\n+\t\tif strings.HasPrefix(kv, prefix) {\n+\t\t\treturn slices.Clone(base)\n+\t\t}\n+\t}\n+\treturn append(slices.Clone(base), prefix+\"1\")\n+}\n"
+      },
+      "executor/antigravity/env_test.go": "package antigravity\n\nimport (\n\t\"context\"\n\t\"os\"\n\t\"path/filepath\"\n\t\"reflect\"\n\t\"slices\"\n\t\"strings\"\n\t\"testing\"\n\n\t\"github.com/KogenAI/kogen-executor/executor\"\n)\n\nfunc TestRoundEnv(t *testing.T) {\n\tcases := []struct {\n\t\tname string\n\t\tbase []string\n\t\twant []string\n\t}{\n\t\t{\n\t\t\tname: \"unset adds default\",\n\t\t\tbase: []string{\"PATH=/bin\", \"HOME=/home/user\"},\n\t\t\twant: []string{\"PATH=/bin\", \"HOME=/home/user\", \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1\"},\n\t\t},\n\t\t{\n\t\t\tname: \"preset zero kept\",\n\t\t\tbase: []string{\"PATH=/bin\", \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=0\"},\n\t\t\twant: []string{\"PATH=/bin\", \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=0\"},\n\t\t},\n\t\t{\n\t\t\tname: \"preset empty kept\",\n\t\t\tbase: []string{\"PATH=/bin\", \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=\"},\n\t\t\twant: []string{\"PATH=/bin\", \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=\"},\n\t\t},\n\t\t{\n\t\t\tname: \"preset one not duplicated\",\n\t\t\tbase: []string{\"PATH=/bin\", \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1\"},\n\t\t\twant: []string{\"PATH=/bin\", \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1\"},\n\t\t},\n\t}\n\tfor _, tc := range cases {\n\t\tt.Run(tc.name, func(t *testing.T) {\n\t\t\tgot := roundEnv(tc.base)\n\t\t\tif !reflect.DeepEqual(got, tc.want) {\n\t\t\t\tt.Fatalf(\"roundEnv(%v) got %v, want %v\", tc.base, got, tc.want)\n\t\t\t}\n\t\t})\n\t}\n}\n\nfunc TestRoundEnvRoles(t *testing.T) {\n\tbin := t.TempDir()\n\tscript := \"#!/bin/sh\\nif [ \\\"$1\\\" = --version ]; then echo 1.6.0; exit 0; fi\\n/usr/bin/env > \\\"$ENV_OUT\\\"\\nprintf %s \\\"{\\\\\\\"usage\\\\\\\":{\\\\\\\"input\\\\\\\":1,\\\\\\\"cached\\\\\\\":0,\\\\\\\"output\\\\\\\":1}}\\\"\\n\"\n\tif err := os.WriteFile(filepath.Join(bin, \"agy\"), []byte(script), 0o755); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tt.Setenv(\"PATH\", bin)\n\tcases := []struct {\n\t\tname   string\n\t\trole   string\n\t\tpreset *string\n\t\twant   string\n\t}{\n\t\t{name: \"shape unset\", role: executor.RoleShape, want: \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1\"},\n\t\t{name: \"build unset\", role: executor.RoleBuild, want: \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1\"},\n\t\t{name: \"review unset\", role: executor.RoleReview, want: \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1\"},\n\t\t{name: \"caller preset zero\", role: executor.RoleShape, preset: ptr(\"0\"), want: \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=0\"},\n\t}\n\tfor _, tc := range cases {\n\t\tt.Run(tc.name, func(t *testing.T) {\n\t\t\tenvOut := filepath.Join(t.TempDir(), \"env.txt\")\n\t\t\tt.Setenv(\"ENV_OUT\", envOut)\n\t\t\tt.Setenv(forceFileTokenStorageEnv, \"\")\n\t\t\tif tc.preset == nil {\n\t\t\t\tif err := os.Unsetenv(forceFileTokenStorageEnv); err != nil {\n\t\t\t\t\tt.Fatal(err)\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\tt.Setenv(forceFileTokenStorageEnv, *tc.preset)\n\t\t\t}\n\t\t\ts, err := New().Start(context.Background(), executor.Task{Role: tc.role, Root: t.TempDir()}, nil)\n\t\t\tif err != nil {\n\t\t\t\tt.Fatal(err)\n\t\t\t}\n\t\t\tt.Cleanup(func() { _ = s.Close() })\n\t\t\tif _, err := s.Round(context.Background(), executor.Input{}); err != nil {\n\t\t\t\tt.Fatal(err)\n\t\t\t}\n\t\t\traw, err := os.ReadFile(envOut)\n\t\t\tif err != nil {\n\t\t\t\tt.Fatal(err)\n\t\t\t}\n\t\t\tvar got []string\n\t\t\tfor _, line := range strings.Split(strings.TrimSpace(string(raw)), \"\\n\") {\n\t\t\t\tif strings.HasPrefix(line, forceFileTokenStorageEnv+\"=\") {\n\t\t\t\t\tgot = append(got, line)\n\t\t\t\t}\n\t\t\t}\n\t\t\twant := []string{tc.want}\n\t\t\tif !slices.Equal(got, want) {\n\t\t\t\tt.Fatalf(\"got %v, want %v\", got, want)\n\t\t\t}\n\t\t})\n\t}\n}\n\nfunc ptr(s string) *string { return &s }\n"
+    }
+  },
+  "wrong": [
+    {
+      "name": "omit variable for build role",
+      "scenario": "Environment set in every role",
+      "step": "Then agent-reads-saved-sign-in-from-scheduler: each role records AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -78,7 +78,9 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR\n \t}\n \tcmd := exec.Command(\"agy\", args...)\n \tcmd.Dir = s.task.Root\n-\tcmd.Env = roundEnv(os.Environ())\n+\tif s.task.Role != executor.RoleBuild {\n+\t\tcmd.Env = roundEnv(os.Environ())\n+\t}\n \tcmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}\n \tvar out bytes.Buffer\n \tvar pipe io.ReadCloser\n"
+        }
+      }
+    },
+    {
+      "name": "overwrite caller preset value",
+      "scenario": "Caller value kept",
+      "step": "Then agent-reads-saved-sign-in-from-scheduler: the fake agent records AGY_CLI_FORCE_FILE_TOKEN_STORAGE=\"0\"",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -202,10 +202,5 @@ const forceFileTokenStorageEnv = \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE\"\n \n func roundEnv(base []string) []string {\n \tprefix := forceFileTokenStorageEnv + \"=\"\n-\tfor _, kv := range base {\n-\t\tif strings.HasPrefix(kv, prefix) {\n-\t\t\treturn slices.Clone(base)\n-\t\t}\n-\t}\n \treturn append(slices.Clone(base), prefix+\"1\")\n }\n"
+        }
+      }
+    },
+    {
+      "name": "add extra child environment variable",
+      "scenario": "Rest unchanged",
+      "step": "Then agent-reads-saved-sign-in-from-scheduler: the recorded environment differs only by AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 and the arguments match the baseline",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -207,5 +207,5 @@ func roundEnv(base []string) []string {\n \t\t\treturn slices.Clone(base)\n \t\t}\n \t}\n-\treturn append(slices.Clone(base), prefix+\"1\")\n+\treturn append(slices.Clone(base), prefix+\"1\", \"EXTRA_UNREQUESTED=1\")\n }\n"
+        }
+      }
+    },
+    {
+      "name": "change child arguments",
+      "scenario": "Rest unchanged",
+      "step": "Then agent-reads-saved-sign-in-from-scheduler: the recorded environment differs only by AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 and the arguments match the baseline",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -76,6 +76,7 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR\n \tif len(s.task.Schema) > 0 {\n \t\targs = append(args, \"--json-schema\", string(s.task.Schema))\n \t}\n+\targs = append(args, \"--extra\")\n \tcmd := exec.Command(\"agy\", args...)\n \tcmd.Dir = s.task.Root\n \tcmd.Env = roundEnv(os.Environ())\n"
+        }
+      }
+    },
+    {
+      "name": "set variable in claudecode executor",
+      "scenario": "Other executor untouched",
+      "step": "Then agent-reads-saved-sign-in-from-scheduler: the fake claude binary records no AGY_CLI_FORCE_FILE_TOKEN_STORAGE variable",
+      "files": {
+        "executor/claudecode/args.go": {
+          "patch": "--- a/executor/claudecode/args.go\n+++ b/executor/claudecode/args.go\n@@ -139,7 +139,7 @@ func childEnv(base []string, home, token, configDir string) []string {\n \t\t}\n \t}\n \tout = append(out, setEnv...)\n-\tout = append(out, \"CLAUDE_CONFIG_DIR=\"+configDir)\n+\tout = append(out, \"CLAUDE_CONFIG_DIR=\"+configDir, \"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1\")\n \tif home != \"\" {\n \t\tout = append(out, \"HOME=\"+home)\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "break existing argument test",
+      "scenario": "Existing tests unchanged",
+      "step": "Then agent-reads-saved-sign-in-from-scheduler: the existing antigravity argument tests pass without edits",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -65,7 +65,7 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR\n \tstream := len(s.task.Schema) > 0\n \targs := []string{\"--model\", s.task.Model, \"--effort\", s.task.Effort}\n \tif stream {\n-\t\targs = append(args, \"--input-format\", \"stream-json\", \"--output-format\", \"stream-json\", \"-p=\")\n+\t\targs = append(args, \"--input-format\", \"stream-json\", \"--output-format\", \"stream-json\", \"-p=\", \"--disable-slash-commands\")\n \t} else {\n \t\targs = append(args, \"--output-format\", \"json\", \"-p=\"+prompt, \"--disable-slash-commands\")\n \t}\n"
+        }
+      }
+    }
+  ]
+}
