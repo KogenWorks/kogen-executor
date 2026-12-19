@@ -390,6 +390,8 @@ func (s *session) runRound(ctx context.Context, n int, prompt string, rr *roundR
 		}
 	}()
 
+	sil := executor.NewSilence(ctx)
+	defer sil.Stop()
 	killed := false // the adapter ended the process
 	fail := func(err error) (executor.RoundResult, error) {
 		killed = true
@@ -409,6 +411,13 @@ loop:
 		case <-ctx.Done():
 			terminateGroup(pgid, exited, s.a.killGrace, desc)
 			return executor.RoundResult{}, rr.classifyContext(ctx)
+		case <-sil.C():
+			killed = true
+			terminateGroup(pgid, exited, s.a.killGrace, desc)
+			if ctx.Err() != nil {
+				return executor.RoundResult{}, rr.classifyContext(ctx)
+			}
+			return executor.RoundResult{}, sil.Err()
 		case err := <-werrCh:
 			werrCh = nil
 			// A closed pipe means Claude Code stopped reading or died: its stream, exit status
@@ -424,9 +433,11 @@ loop:
 				return fail(executor.Fail(executor.ReasonProtocol, "cannot read the event stream: "+bound(m.err.Error(), 100)))
 			}
 			rr.receive(time.Now())
+			sil.Event()
 			// Whole lines are redacted before they are persisted or parsed, so the token is
 			// caught however the pipe chunked it and never reaches events or the claim.
 			line := []byte(s.a.redact(string(m.line)))
+			observeOpenTools(sil, line, s.a.opts.Env)
 			size := int64(len(line)) + 1
 			if rr.streamLostLines > 0 || size > s.a.streamCap-streamKept {
 				rr.streamLostLines++

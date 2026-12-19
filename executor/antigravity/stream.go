@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"github.com/KogenAI/kogen-executor/executor"
 	"io"
+	"strings"
+	"unicode/utf8"
 )
 
 // promptLimit is a sanity bound on a stream-json prompt sent over agy's stdin
@@ -37,18 +39,71 @@ func inputFor(text string) io.Reader {
 }
 
 func finalResult(src io.Reader, emit executor.Sink) (json.RawMessage, error) {
+	return finalResultWatched(src, emit, nil)
+}
+
+// pathParam is a tool call's path parameter, matched case-insensitively.
+func pathParam(params map[string]any) string {
+	for k, v := range params {
+		if s, ok := v.(string); ok && strings.EqualFold(k, "path") {
+			return s
+		}
+	}
+	return ""
+}
+
+// toolDetail is the command or path a tool call was given, bounded on a rune boundary.
+func toolDetail(params map[string]any) string {
+	for _, key := range []string{"CommandLine", "command", "Path", "path", "AbsolutePath", "file_path", "TargetFile"} {
+		for k, v := range params {
+			if s, ok := v.(string); ok && s != "" && strings.EqualFold(k, key) {
+				if len(s) > 300 {
+					cut := 300
+					for cut > 0 && !utf8.RuneStart(s[cut]) {
+						cut--
+					}
+					s = s[:cut] + "..."
+				}
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+// observeTool tracks the open tool calls of the silence watch from one step update.
+func observeTool(sil *executor.Silence, event, id, kind, state, tool, infoName string, params map[string]any) {
+	if event != "step_update" || kind != "tool" {
+		return
+	}
+	if tool == "" {
+		tool = infoName
+	}
+	if id == "" {
+		id = tool
+	}
+	switch state {
+	case "DONE", "ERROR", "CANCELED", "CANCELLED", "FAILED":
+		sil.ToolFinished(id)
+	default:
+		sil.ToolStarted(id, tool, toolDetail(params))
+	}
+}
+
+func finalResultWatched(src io.Reader, emit executor.Sink, sil *executor.Silence) (json.RawMessage, error) {
 	d := json.NewDecoder(src)
 	var result json.RawMessage
 	for {
 		var e struct {
 			Step struct {
+				ID    string `json:"step_id"`
 				Kind  string `json:"step_type"`
 				State string `json:"state"`
 				Tool  string `json:"tool_name"`
 				Info  struct {
-					Name   string                `json:"name"`
-					Params struct{ Path string } `json:"parameters"`
-					Error  json.RawMessage       `json:"error"`
+					Name   string          `json:"name"`
+					Params map[string]any  `json:"parameters"`
+					Error  json.RawMessage `json:"error"`
 				} `json:"tool_info"`
 			} `json:"step_update"`
 			Event string `json:"event"`
@@ -64,6 +119,10 @@ func finalResult(src io.Reader, emit executor.Sink) (json.RawMessage, error) {
 		if err != nil || e.Event == "" || len(result) != 0 {
 			return nil, executor.Fail(executor.ReasonProtocol, "invalid agy event stream")
 		}
+		if sil != nil {
+			sil.Event()
+			observeTool(sil, e.Event, e.Step.ID, e.Step.Kind, e.Step.State, e.Step.Tool, e.Step.Info.Name, e.Step.Info.Params)
+		}
 		if e.Event == "init" {
 			if e.Init.PermissionMode != "always-proceed" {
 				return nil, executor.Fail(executor.ReasonProtocol, "agy reports permission mode "+e.Init.PermissionMode+", not always-proceed")
@@ -73,8 +132,8 @@ func finalResult(src io.Reader, emit executor.Sink) (json.RawMessage, error) {
 			}
 		}
 		step := e.Step
-		if emit != nil && e.Event == "step_update" && step.Kind == "tool" && step.State == "DONE" && step.Tool == "read_file" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte("null"))) && step.Info.Params.Path != "" {
-			emit(map[string]any{"event": "executor_tool", "executor": executor.Antigravity, "name": "Read", "arguments": map[string]any{"file_path": step.Info.Params.Path}, "denied": false, "result_error": false})
+		if emit != nil && e.Event == "step_update" && step.Kind == "tool" && step.State == "DONE" && step.Tool == "read_file" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte("null"))) && pathParam(step.Info.Params) != "" {
+			emit(map[string]any{"event": "executor_tool", "executor": executor.Antigravity, "name": "Read", "arguments": map[string]any{"file_path": pathParam(step.Info.Params)}, "denied": false, "result_error": false})
 		}
 		if e.Event == "result" {
 			result = e.Result

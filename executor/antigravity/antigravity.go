@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/KogenAI/kogen-executor/executor"
@@ -102,12 +103,30 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	if err := cmd.Start(); err != nil {
 		return executor.RoundResult{}, executor.Fail(executor.ReasonUnavailable, "agy is missing")
 	}
+	var sil *executor.Silence
+	var silC <-chan struct{}
+	if stream {
+		sil = executor.NewSilence(ctx)
+		defer sil.Stop()
+		silC = sil.C()
+	}
 	done := make(chan struct{})
 	stopped := make(chan struct{})
+	var silent atomic.Bool
 	go func() {
 		defer close(stopped)
 		select {
 		case <-ctx.Done():
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		case <-silC:
+			select {
+			case <-done:
+				return
+			default:
+			}
+			if ctx.Err() == nil {
+				silent.Store(true)
+			}
 			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		case <-done:
 		}
@@ -115,7 +134,7 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	var final json.RawMessage
 	var streamErr error
 	if stream {
-		final, streamErr = finalResult(pipe, s.emit)
+		final, streamErr = finalResultWatched(pipe, s.emit, sil)
 		if streamErr != nil {
 			_, _ = io.Copy(io.Discard, pipe)
 		}
@@ -126,6 +145,9 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	if ctx.Err() != nil {
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		return executor.RoundResult{}, contextError(ctx)
+	}
+	if silent.Load() {
+		return executor.RoundResult{}, sil.Err()
 	}
 	data := bytes.TrimSpace(out.Bytes())
 	if stream && streamErr == nil {

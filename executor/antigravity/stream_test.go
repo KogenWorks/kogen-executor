@@ -8,7 +8,10 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/KogenAI/kogen-executor/executor"
 	"github.com/KogenAI/kogen-loop/sys"
@@ -271,5 +274,158 @@ func TestInitPermissionMode(t *testing.T) {
 	}
 	if _, err := finalResult(strings.NewReader(init("request-review")), nil); err == nil || !strings.Contains(err.Error(), "request-review") {
 		t.Fatal("accepted a session that asks for review", err)
+	}
+}
+
+type fakeSilenceClock struct {
+	mu     sync.Mutex
+	fired  bool
+	timers []func()
+	notify chan struct{}
+}
+
+func (c *fakeSilenceClock) AfterFunc(_ time.Duration, f func()) func() bool {
+	c.mu.Lock()
+	c.timers = append(c.timers, f)
+	c.mu.Unlock()
+	select {
+	case c.notify <- struct{}{}:
+	default:
+	}
+	return func() bool { return true }
+}
+
+func (c *fakeSilenceClock) fireLatest() {
+	c.mu.Lock()
+	var fn func()
+	if len(c.timers) > 0 {
+		fn = c.timers[len(c.timers)-1]
+	}
+	c.fired = true
+	c.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+func TestObserveToolAndSilentDetail(t *testing.T) {
+	longUTF8 := strings.Repeat("é", 180)
+	tests := []struct {
+		name   string
+		apply  func(sil *executor.Silence)
+		want   []string
+		absent []string
+	}{
+		{
+			name: "preserves command across update without parameters",
+			apply: func(sil *executor.Silence) {
+				observeTool(sil, "step_update", "s1", "tool", "ACTIVE", "run_command", "", map[string]any{"CommandLine": "go test ./x"})
+				observeTool(sil, "step_update", "s1", "tool", "ACTIVE", "", "run_command", nil)
+			},
+			want: []string{"run_command", "go test ./x"},
+		},
+		{
+			name: "falls back to info name when tool name is empty",
+			apply: func(sil *executor.Silence) {
+				observeTool(sil, "step_update", "s2", "tool", "ACTIVE", "", "read_file", map[string]any{"Path": "main.go"})
+			},
+			want: []string{"read_file", "main.go"},
+		},
+		{
+			name: "clears tool on DONE",
+			apply: func(sil *executor.Silence) {
+				observeTool(sil, "step_update", "s1", "tool", "ACTIVE", "run_command", "", map[string]any{"CommandLine": "done-cmd"})
+				observeTool(sil, "step_update", "s1", "tool", "DONE", "run_command", "", nil)
+			},
+			want:   []string{"no tool call was open"},
+			absent: []string{"done-cmd"},
+		},
+		{
+			name: "truncates long multibyte detail on rune boundary",
+			apply: func(sil *executor.Silence) {
+				observeTool(sil, "step_update", "s3", "tool", "ACTIVE", "read_file", "", map[string]any{"Path": longUTF8})
+			},
+			want: []string{"read_file", "..."},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			clk := &fakeSilenceClock{notify: make(chan struct{}, 1)}
+			sil := executor.NewSilence(executor.WithClock(context.Background(), clk))
+			defer sil.Stop()
+			tc.apply(sil)
+			e, ok := sys.AsError(sil.Err())
+			if !ok || e.Class != "executor" || e.Reason != executor.ReasonSilent {
+				t.Fatalf("got %v, want executor/%s", e, executor.ReasonSilent)
+			}
+			if !utf8.ValidString(e.Detail) {
+				t.Fatalf("detail is not valid UTF-8: %q", e.Detail)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(e.Detail, w) {
+					t.Errorf("detail %q missing %q", e.Detail, w)
+				}
+			}
+			for _, w := range tc.absent {
+				if strings.Contains(e.Detail, w) {
+					t.Errorf("detail %q unexpectedly contains %q", e.Detail, w)
+				}
+			}
+		})
+	}
+}
+
+func TestRoundSilentExpiry(t *testing.T) {
+	bin := t.TempDir()
+	script := `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "1.0.0-fake"; exit 0; fi
+/bin/cat >/dev/null
+echo '{"event":"init","init":{"permission_mode":"always-proceed"}}'
+echo '{"event":"step_update","step_update":{"step_id":"s1","step_type":"tool","state":"ACTIVE","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"wait-forever"}}}}'
+echo '{"event":"step_update","step_update":{"step_id":"s1","step_type":"tool","state":"ACTIVE","tool_name":"run_command"}}'
+exec sleep 30
+`
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+
+	clk := &fakeSilenceClock{notify: make(chan struct{}, 4)}
+	task := executor.Task{Role: executor.RoleShape, Root: t.TempDir(), Schema: json.RawMessage("{}")}
+	s, err := New().Start(context.Background(), task, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	ctx, cancel := context.WithTimeout(executor.WithClock(context.Background(), clk), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Round(ctx, executor.Input{})
+		done <- err
+	}()
+	// Wait for initial arm + init + first ACTIVE + second ACTIVE.
+	for i := 0; i < 4; i++ {
+		select {
+		case <-clk.notify:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for clock resets")
+		}
+	}
+	clk.fireLatest()
+	select {
+	case err := <-done:
+		e, ok := sys.AsError(err)
+		if !ok || e.Class != "executor" || e.Reason != executor.ReasonSilent {
+			t.Fatalf("got %v, want executor/%s", err, executor.ReasonSilent)
+		}
+		for _, want := range []string{"30 minutes", "run_command", "wait-forever"} {
+			if !strings.Contains(e.Detail, want) {
+				t.Errorf("detail %q missing %q", e.Detail, want)
+			}
+		}
+	case <-ctx.Done():
+		t.Fatal("round did not stop on silence expiry")
 	}
 }
