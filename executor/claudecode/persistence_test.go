@@ -208,6 +208,7 @@ func TestFinalPersistenceFailures(t *testing.T) {
 				if err != nil {
 					return
 				}
+				g.WriteString("\n")
 				g.Close()
 			}()
 			_, err = s.Round(context.Background(), executor.Input{})
