@@ -42,10 +42,11 @@ type roundRun struct {
 	model     string
 	ccVersion string
 
-	toolNames map[string]string // tool_use_id -> tool name
-	guarded   map[string]string // tool_use_id -> tool name, guarded tools only
-	targets   map[string]target // tool_use_id -> the guarded call's target as of its tool_use line
-	arguments map[string]any    // tool_use_id -> the call's redacted, bounded input as of its tool_use line
+	toolNames   map[string]string    // tool_use_id -> tool name
+	toolStarted map[string]time.Time // tool_use_id -> receipt time of its tool_use line
+	guarded     map[string]string    // tool_use_id -> tool name, guarded tools only
+	targets     map[string]target    // tool_use_id -> the guarded call's target as of its tool_use line
+	arguments   map[string]any       // tool_use_id -> the call's redacted, bounded input as of its tool_use line
 
 	hookLog sentinelLog
 
@@ -214,6 +215,11 @@ func (r *roundRun) lineReceived(b, received []byte) error {
 			if reset, ok := info["resetsAt"].(json.Number); ok {
 				snapshot["resetsAt"] = reset
 			}
+			if util, ok := info["utilization"].(json.Number); ok && nonnegativeJSONNumber(util) {
+				if f, err := util.Float64(); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0 && f <= 1 {
+					snapshot["utilization"] = util
+				}
+			}
 			r.rateLimitInfo = snapshot
 		}
 	case "result":
@@ -291,6 +297,12 @@ func (r *roundRun) toolUses(ev map[string]any) {
 			r.toolNames, r.guarded, r.targets = map[string]string{}, map[string]string{}, map[string]target{}
 		}
 		r.toolNames[id] = name
+		if r.toolStarted == nil {
+			r.toolStarted = map[string]time.Time{}
+		}
+		if _, seen := r.toolStarted[id]; !seen {
+			r.toolStarted[id] = r.received
+		}
 		if r.arguments == nil {
 			r.arguments = map[string]any{}
 		}
@@ -423,6 +435,16 @@ func (r *roundRun) hookFailure(id, name string) error {
 	return executor.Fail(executor.ReasonProtocol, detail)
 }
 
+// toolElapsedMS returns whole milliseconds from tool_use receipt to tool_result receipt,
+// clamped to at least 0.
+func (r *roundRun) toolElapsedMS(id string) int64 {
+	start, ok := r.toolStarted[id]
+	if !ok || start.IsZero() || r.received.IsZero() {
+		return 0
+	}
+	return max(int64(0), r.received.Sub(start).Milliseconds())
+}
+
 // toolResults emits tool events and enforces hook liveness: a guarded tool call that completed
 // (or was denied) must have a sentinel record from the hook, and a hook denial must have
 // actually blocked the call.
@@ -464,11 +486,11 @@ func (r *roundRun) toolResults(ev, original map[string]any) error {
 			if !ok && isErr && r.targets[id].unchanged() {
 				if r.s.role == "shape" {
 					r.s.emit(map[string]any{"event": "executor_hook", "round": r.n, "tool_use_id": id, "tool_name": name, "decision": "deny", "hook": "configuration", "message": "write tools are not available during Shape"})
-					r.s.emit(map[string]any{"event": "executor_tool", "round": r.n, "name": name, "tool_use_id": id, "denied": true, "arguments": r.arguments[id], "result_bytes": size, "result_error": resultErr, "result_items": items})
+					r.s.emit(map[string]any{"event": "executor_tool", "round": r.n, "name": name, "tool_use_id": id, "denied": true, "arguments": r.arguments[id], "result_bytes": size, "result_error": resultErr, "result_items": items, "elapsed_ms": r.toolElapsedMS(id)})
 					continue
 				}
 				// Claude Code refused the call before the hook and nothing was written.
-				r.s.emit(map[string]any{"event": "executor_tool", "round": r.n, "name": name, "tool_use_id": id, "denied": false, "rejected_before_hook": true, "arguments": r.arguments[id], "result_bytes": size, "result_error": resultErr, "result_items": items})
+				r.s.emit(map[string]any{"event": "executor_tool", "round": r.n, "name": name, "tool_use_id": id, "denied": false, "rejected_before_hook": true, "arguments": r.arguments[id], "result_bytes": size, "result_error": resultErr, "result_items": items, "elapsed_ms": nil})
 				continue
 			}
 			if !ok {
@@ -482,7 +504,7 @@ func (r *roundRun) toolResults(ev, original map[string]any) error {
 				}
 			}
 		}
-		r.s.emit(map[string]any{"event": "executor_tool", "round": r.n, "name": name, "tool_use_id": id, "denied": denied, "arguments": r.arguments[id], "result_bytes": size, "result_error": resultErr, "result_items": items})
+		r.s.emit(map[string]any{"event": "executor_tool", "round": r.n, "name": name, "tool_use_id": id, "denied": denied, "arguments": r.arguments[id], "result_bytes": size, "result_error": resultErr, "result_items": items, "elapsed_ms": r.toolElapsedMS(id)})
 	}
 	return nil
 }
@@ -536,7 +558,7 @@ func (r *roundRun) checkUnanswered() error {
 		if c.rec != nil {
 			r.s.emit(hookEvent(r.n, c.id, c.name, *c.rec))
 		}
-		r.s.emit(map[string]any{"event": "executor_tool", "round": r.n, "name": c.name, "tool_use_id": c.id, "denied": c.denied, "arguments": r.arguments[c.id], "unanswered": true})
+		r.s.emit(map[string]any{"event": "executor_tool", "round": r.n, "name": c.name, "tool_use_id": c.id, "denied": c.denied, "arguments": r.arguments[c.id], "unanswered": true, "elapsed_ms": nil})
 	}
 	return nil
 }

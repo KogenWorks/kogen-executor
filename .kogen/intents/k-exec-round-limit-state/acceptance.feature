@@ -10,7 +10,7 @@ Feature: Retain bounded per-round rate-limit state in run logs
       """
     Then the limit-state terminal summaries are:
       """json
-      [{"reason":"","rate_limit_event_count":3,"rate_limit_info":{"status":"allowed_warning","rateLimitType":"seven_day","resetsAt":1800001000}},{"reason":""}]
+      [{"reason":"","rate_limit_event_count":3,"rate_limit_info":{"status":"allowed_warning","rateLimitType":"seven_day","resetsAt":1800001000,"utilization":0.9}},{"reason":""}]
       """
 
   Scenario: A later status without optional fields clears their old values

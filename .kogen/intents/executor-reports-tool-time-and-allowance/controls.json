@@ -1,0 +1,64 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/stream.go": {
+        "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -42,10 +42,11 @@\n \tmodel     string\n \tccVersion string\n \n-\ttoolNames map[string]string // tool_use_id -> tool name\n-\tguarded   map[string]string // tool_use_id -> tool name, guarded tools only\n-\ttargets   map[string]target // tool_use_id -> the guarded call's target as of its tool_use line\n-\targuments map[string]any    // tool_use_id -> the call's redacted, bounded input as of its tool_use line\n+\ttoolNames   map[string]string    // tool_use_id -> tool name\n+\tguarded     map[string]string    // tool_use_id -> tool name, guarded tools only\n+\ttargets     map[string]target    // tool_use_id -> the guarded call's target as of its tool_use line\n+\targuments   map[string]any       // tool_use_id -> the call's redacted, bounded input as of its tool_use line\n+\ttoolStarted map[string]time.Time // tool_use_id -> receipt time of the tool_use line\n \n \thookLog sentinelLog\n \n@@ -214,6 +215,11 @@\n \t\t\tif reset, ok := info[\"resetsAt\"].(json.Number); ok {\n \t\t\t\tsnapshot[\"resetsAt\"] = reset\n \t\t\t}\n+\t\t\tif util, ok := info[\"utilization\"].(json.Number); ok {\n+\t\t\t\tif f, err := util.Float64(); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0 && f <= 1 {\n+\t\t\t\t\tsnapshot[\"utilization\"] = util\n+\t\t\t\t}\n+\t\t\t}\n \t\t\tr.rateLimitInfo = snapshot\n \t\t}\n \tcase \"result\":\n@@ -297,6 +303,12 @@\n \t\tif _, seen := r.arguments[id]; !seen {\n \t\t\tr.arguments[id] = r.s.toolArguments(c[\"input\"])\n \t\t}\n+\t\tif r.toolStarted == nil {\n+\t\t\tr.toolStarted = map[string]time.Time{}\n+\t\t}\n+\t\tif _, seen := r.toolStarted[id]; !seen {\n+\t\t\tr.toolStarted[id] = r.received\n+\t\t}\n \t\tif r.pending == nil {\n \t\t\tr.pending = map[string]bool{}\n \t\t}\n@@ -454,6 +466,10 @@\n \t\tif !known {\n \t\t\tcontinue\n \t\t}\n+\t\tvar elapsedMS int64\n+\t\tif start, ok := r.toolStarted[id]; ok && !start.IsZero() && !r.received.IsZero() {\n+\t\t\telapsedMS = max(int64(0), r.received.Sub(start).Milliseconds())\n+\t\t}\n \t\tdenied := metas[id] == \"reject\"\n \t\tif _, ok := r.guarded[id]; ok {\n \t\t\trecs, err := r.hookLog.read(r.s.pol.Log, r.s.pol.Nonce)\n@@ -464,11 +480,11 @@\n \t\t\tif !ok && isErr && r.targets[id].unchanged() {\n \t\t\t\tif r.s.role == \"shape\" {\n \t\t\t\t\tr.s.emit(map[string]any{\"event\": \"executor_hook\", \"round\": r.n, \"tool_use_id\": id, \"tool_name\": name, \"decision\": \"deny\", \"hook\": \"configuration\", \"message\": \"write tools are not available during Shape\"})\n-\t\t\t\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": true, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items})\n+\t\t\t\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": true, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items, \"elapsed_ms\": elapsedMS})\n \t\t\t\t\tcontinue\n \t\t\t\t}\n \t\t\t\t// Claude Code refused the call before the hook and nothing was written.\n-\t\t\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": false, \"rejected_before_hook\": true, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items})\n+\t\t\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": false, \"rejected_before_hook\": true, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items, \"elapsed_ms\": nil})\n \t\t\t\tcontinue\n \t\t\t}\n \t\t\tif !ok {\n@@ -482,7 +498,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\t}\n-\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": denied, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items})\n+\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": denied, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items, \"elapsed_ms\": elapsedMS})\n \t}\n \treturn nil\n }\n@@ -536,7 +552,7 @@\n \t\tif c.rec != nil {\n \t\t\tr.s.emit(hookEvent(r.n, c.id, c.name, *c.rec))\n \t\t}\n-\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": c.name, \"tool_use_id\": c.id, \"denied\": c.denied, \"arguments\": r.arguments[c.id], \"unanswered\": true})\n+\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": c.name, \"tool_use_id\": c.id, \"denied\": c.denied, \"arguments\": r.arguments[c.id], \"unanswered\": true, \"elapsed_ms\": nil})\n \t}\n \treturn nil\n }\n"
+      },
+      "executor/claudecode/stream_limit_test.go": {
+        "patch": "--- a/executor/claudecode/stream_limit_test.go\n+++ b/executor/claudecode/stream_limit_test.go\n@@ -25,7 +25,7 @@\n \t\t\t}\n \t\t\tgot := map[string]any{}\n \t\t\tr.addRateLimit(got)\n-\t\t\twant := map[string]any{\"rate_limit_event_count\": 2, \"rate_limit_info\": map[string]any{\"status\": tc.want, \"rateLimitType\": tc.want, \"resetsAt\": json.Number(\"1800000000.25\")}}\n+\t\t\twant := map[string]any{\"rate_limit_event_count\": 2, \"rate_limit_info\": map[string]any{\"status\": tc.want, \"rateLimitType\": tc.want, \"resetsAt\": json.Number(\"1800000000.25\"), \"utilization\": json.Number(\"0.5\")}}\n \t\t\tif !reflect.DeepEqual(got, want) {\n \t\t\t\tt.Fatalf(\"got %#v, want %#v\", got, want)\n \t\t\t}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "elapsed_ms-always-zero",
+      "scenario": "Answered tool call reports elapsed milliseconds",
+      "step": "Then executor-reports-tool-time-and-allowance: the Bash tool event reports elapsed_ms around 1500",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -498,7 +498,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\t}\n-\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": denied, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items, \"elapsed_ms\": elapsedMS})\n+\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": denied, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items, \"elapsed_ms\": int64(0)})\n \t}\n \treturn nil\n }\n"
+        }
+      }
+    },
+    {
+      "name": "unanswered-and-rejected-nonnull-elapsed",
+      "scenario": "Unanswered and rejected-before-hook tool calls report null elapsed_ms",
+      "step": "Then executor-reports-tool-time-and-allowance: the rejected-before-hook and unanswered tool events report null elapsed_ms",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -484,7 +484,7 @@\n \t\t\t\t\tcontinue\n \t\t\t\t}\n \t\t\t\t// Claude Code refused the call before the hook and nothing was written.\n-\t\t\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": false, \"rejected_before_hook\": true, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items, \"elapsed_ms\": nil})\n+\t\t\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": false, \"rejected_before_hook\": true, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items, \"elapsed_ms\": int64(0)})\n \t\t\t\tcontinue\n \t\t\t}\n \t\t\tif !ok {\n@@ -552,7 +552,7 @@\n \t\tif c.rec != nil {\n \t\t\tr.s.emit(hookEvent(r.n, c.id, c.name, *c.rec))\n \t\t}\n-\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": c.name, \"tool_use_id\": c.id, \"denied\": c.denied, \"arguments\": r.arguments[c.id], \"unanswered\": true, \"elapsed_ms\": nil})\n+\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": c.name, \"tool_use_id\": c.id, \"denied\": c.denied, \"arguments\": r.arguments[c.id], \"unanswered\": true, \"elapsed_ms\": int64(0)})\n \t}\n \treturn nil\n }\n"
+        }
+      }
+    },
+    {
+      "name": "utilization-omitted",
+      "scenario": "Rate-limit utilization in range is reported and usage stays unchanged",
+      "step": "Then executor-reports-tool-time-and-allowance: executor_round_ended reports utilization 0.38 and unchanged usage",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -215,11 +215,6 @@\n \t\t\tif reset, ok := info[\"resetsAt\"].(json.Number); ok {\n \t\t\t\tsnapshot[\"resetsAt\"] = reset\n \t\t\t}\n-\t\t\tif util, ok := info[\"utilization\"].(json.Number); ok {\n-\t\t\t\tif f, err := util.Float64(); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0 && f <= 1 {\n-\t\t\t\t\tsnapshot[\"utilization\"] = util\n-\t\t\t\t}\n-\t\t\t}\n \t\t\tr.rateLimitInfo = snapshot\n \t\t}\n \tcase \"result\":\n"
+        }
+      }
+    },
+    {
+      "name": "utilization-no-upper-bound",
+      "scenario": "Absent or invalid rate-limit utilization is omitted",
+      "step": "Then executor-reports-tool-time-and-allowance: executor_round_ended omits utilization from rate_limit_info",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -216,7 +216,7 @@\n \t\t\t\tsnapshot[\"resetsAt\"] = reset\n \t\t\t}\n \t\t\tif util, ok := info[\"utilization\"].(json.Number); ok {\n-\t\t\t\tif f, err := util.Float64(); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0 && f <= 1 {\n+\t\t\t\tif f, err := util.Float64(); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0 {\n \t\t\t\t\tsnapshot[\"utilization\"] = util\n \t\t\t\t}\n \t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "utilization-drops-zero",
+      "scenario": "Rate-limit utilization 0 is kept",
+      "step": "Then executor-reports-tool-time-and-allowance: executor_round_ended reports utilization 0",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -216,7 +216,7 @@\n \t\t\t\tsnapshot[\"resetsAt\"] = reset\n \t\t\t}\n \t\t\tif util, ok := info[\"utilization\"].(json.Number); ok {\n-\t\t\t\tif f, err := util.Float64(); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0 && f <= 1 {\n+\t\t\t\tif f, err := util.Float64(); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && f > 0 && f <= 1 {\n \t\t\t\t\tsnapshot[\"utilization\"] = util\n \t\t\t\t}\n \t\t\t}\n"
+        }
+      }
+    }
+  ]
+}

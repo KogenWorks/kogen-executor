@@ -25,7 +25,7 @@ func TestRoundRateLimitTelemetry(t *testing.T) {
 			}
 			got := map[string]any{}
 			r.addRateLimit(got)
-			want := map[string]any{"rate_limit_event_count": 2, "rate_limit_info": map[string]any{"status": tc.want, "rateLimitType": tc.want, "resetsAt": json.Number("1800000000.25")}}
+			want := map[string]any{"rate_limit_event_count": 2, "rate_limit_info": map[string]any{"status": tc.want, "rateLimitType": tc.want, "resetsAt": json.Number("1800000000.25"), "utilization": json.Number("0.5")}}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("got %#v, want %#v", got, want)
 			}
