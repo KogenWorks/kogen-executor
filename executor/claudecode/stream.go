@@ -473,6 +473,7 @@ func (r *roundRun) toolResults(ev, original map[string]any) error {
 			result = originalItems[i]
 		}
 		size, items := resultSize(result["content"])
+		images := resultImages(result["content"])
 		resultErr, _ := result["is_error"].(bool)
 		delete(r.pending, id)
 		name, known := r.toolNames[id]
@@ -489,11 +490,11 @@ func (r *roundRun) toolResults(ev, original map[string]any) error {
 			if !ok && isErr && r.targets[id].unchanged() {
 				if r.s.role == "shape" {
 					r.s.emit(map[string]any{"event": "executor_hook", "round": r.n, "tool_use_id": id, "tool_name": name, "decision": "deny", "hook": "configuration", "message": "write tools are not available during Shape"})
-					r.s.emit(map[string]any{"event": "executor_tool", "round": r.n, "name": name, "tool_use_id": id, "denied": true, "arguments": r.arguments[id], "result_bytes": size, "result_error": resultErr, "result_items": items, "elapsed_ms": r.toolElapsedMS(id)})
+					r.s.emit(withImages(images, map[string]any{"event": "executor_tool", "round": r.n, "name": name, "tool_use_id": id, "denied": true, "arguments": r.arguments[id], "result_bytes": size, "result_error": resultErr, "result_items": items, "elapsed_ms": r.toolElapsedMS(id)}))
 					continue
 				}
 				// Claude Code refused the call before the hook and nothing was written.
-				r.s.emit(map[string]any{"event": "executor_tool", "round": r.n, "name": name, "tool_use_id": id, "denied": false, "rejected_before_hook": true, "arguments": r.arguments[id], "result_bytes": size, "result_error": resultErr, "result_items": items, "elapsed_ms": nil})
+				r.s.emit(withImages(images, map[string]any{"event": "executor_tool", "round": r.n, "name": name, "tool_use_id": id, "denied": false, "rejected_before_hook": true, "arguments": r.arguments[id], "result_bytes": size, "result_error": resultErr, "result_items": items, "elapsed_ms": nil}))
 				continue
 			}
 			if !ok {
@@ -507,7 +508,7 @@ func (r *roundRun) toolResults(ev, original map[string]any) error {
 				}
 			}
 		}
-		r.s.emit(map[string]any{"event": "executor_tool", "round": r.n, "name": name, "tool_use_id": id, "denied": denied, "arguments": r.arguments[id], "result_bytes": size, "result_error": resultErr, "result_items": items, "elapsed_ms": r.toolElapsedMS(id)})
+		r.s.emit(withImages(images, map[string]any{"event": "executor_tool", "round": r.n, "name": name, "tool_use_id": id, "denied": denied, "arguments": r.arguments[id], "result_bytes": size, "result_error": resultErr, "result_items": items, "elapsed_ms": r.toolElapsedMS(id)}))
 	}
 	return nil
 }
@@ -564,6 +565,27 @@ func (r *roundRun) checkUnanswered() error {
 		r.s.emit(map[string]any{"event": "executor_tool", "round": r.n, "name": c.name, "tool_use_id": c.id, "denied": c.denied, "arguments": r.arguments[c.id], "unanswered": true, "elapsed_ms": nil})
 	}
 	return nil
+}
+
+// withImages adds the number of image blocks of a result to its executor_tool event when there is one.
+func withImages(n int, ev map[string]any) map[string]any {
+	if n > 0 {
+		ev["result_images"] = n
+	}
+	return ev
+}
+
+// resultImages counts the content blocks of type image without retaining them.
+func resultImages(content any) int {
+	n := 0
+	list, _ := content.([]any)
+	for _, item := range list {
+		block, _ := item.(map[string]any)
+		if typ, _ := block["type"].(string); typ == "image" {
+			n++
+		}
+	}
+	return n
 }
 
 // resultSize counts decoded text bytes and content items without retaining the content.

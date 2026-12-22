@@ -108,7 +108,7 @@ func TestDescribe(t *testing.T) {
 	}
 	want := executor.Capabilities{
 		Roles: []string{"build"}, Resume: executor.ResumeNone, Continuation: true, Usage: executor.UsageHarness,
-		Prevention: []string{executor.PreventPreToolWrite}, Blocker: true, Images: false, MaxRounds: 0,
+		Prevention: []string{executor.PreventPreToolWrite}, Blocker: true, Images: true, MaxRounds: 0,
 	}
 	if d.Name != executor.ClaudeCode || d.Contract != executor.Contract || !reflect.DeepEqual(d.Capabilities, want) {
 		t.Fatalf("descriptor %+v", d)

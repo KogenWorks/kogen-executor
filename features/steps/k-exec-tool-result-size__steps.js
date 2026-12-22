@@ -86,6 +86,7 @@ function verify(events, expected, forbidden) {
   for (const [key,value] of Object.entries(expected)) assert.deepEqual(e[key],value, key);
   const allowed = ['event','round','name','tool_use_id','denied','arguments','result_bytes','result_error','result_items'];
   if (expected.rejected_before_hook) allowed.push('rejected_before_hook');
+  if (expected.result_images) allowed.push('result_images');
   assert.deepEqual(Object.keys(e).filter(k => k !== 'elapsed_ms').sort(),allowed.sort(),'no result payload or added log fields');
   for (const s of forbidden) assert.ok(!JSON.stringify(events).includes(s), `result text leaked: ${s}`);
 }

@@ -17,8 +17,11 @@ const Constraints = "You are implementing one requested feature in this Git chec
 	"A valid report stops as BUILDER-REPORTED build_blocked with candidate/index/approval preserved; it is not independently proven and grants no protected edits, automatic refinement or approval. " +
 	"Plain blocked text does not stop the Build.\n" +
 	"Scheduled wakeups are unavailable; await commands and their completion within the current round.\n" +
+	imageReading +
 	targets +
 	"When you believe the work is complete, stop and summarize what you changed."
+
+const imageReading = "Your Read tool shows you a PNG, JPEG, GIF or WebP file as an image. Where the task says that file reading is text-only, or names view_image, it means Kogen's native tools: open the picture with Read instead. Open a picture before you say what it shows, and open two pictures one directly after the other before you say that they match. A large picture may reach you scaled down.\n"
 
 const targets = "Aim to finish within 6 rounds and 150 turns per round. These are targets, not limits: passing them does not end the run.\n"
 
@@ -33,6 +36,7 @@ const ShapeConstraints = "You are shaping one requested feature in this Git chec
 	"Kogen validates, checks and publishes your proposal; you cannot approve it, build it or commit it.\n" +
 	"This checkout is read-only for you. Do not edit, create or delete any file, do not touch the Git index, and do not commit, push, switch branches, stash or rewrite Git state, including the files you propose: submit them instead.\n" +
 	"Scheduled wakeups are unavailable; await commands and their completion within the current round.\n" +
+	imageReading +
 	targets +
 	"Finish with the structured submission the schema requires, as your final result."
 
@@ -41,6 +45,7 @@ const ReviewConstraints = "You are the independent reviewer of one candidate in 
 	"You may repair concrete defects within the approved Intent. Do not commit, push, switch branches, stash or rewrite Git state.\n" +
 	"Do not edit the protected paths named in the task: edits to them are refused, and any change to them is detected and stops the Build.\n" +
 	"Scheduled wakeups are unavailable; await commands and their completion within the current round.\n" +
+	imageReading +
 	targets +
 	"Finish with the structured review verdict the schema requires, as your final result."
 

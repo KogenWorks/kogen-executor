@@ -1,0 +1,90 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/claudecode.go": {
+        "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -118,3 +118,3 @@\n \t\t\tBlocker:      true,\n-\t\t\tImages:       false,\n+\t\t\tImages:       true,\n \t\t\tMaxRounds:    0,\n@@ -130,3 +130,3 @@\n \t\t\"no exact persistent resume: same-session continuation only within a running role invocation\",\n-\t\t\"no Kogen-custodied typed images\",\n+\t\t\"images are opened by the agent tool's own Read, not as Kogen-custodied typed images\",\n \t\t\"no Kogen scratch probe\",\n@@ -136,3 +136,3 @@\n \t\tResume: executor.ResumeNone, Continuation: true, Usage: executor.UsageHarness,\n-\t\tPrevention: []string{executor.PreventPreToolWrite}, Structured: true, MaxRounds: 0,\n+\t\tPrevention: []string{executor.PreventPreToolWrite}, Images: true, Structured: true, MaxRounds: 0,\n \t\tLimitations: append(append([]string{}, common...), \"no Shape workers\", \"research by Claude tools is harness-observed only, not a Kogen documentation record\"),\n@@ -141,3 +141,3 @@\n \t\tResume: executor.ResumeNone, Continuation: true, Usage: executor.UsageHarness,\n-\t\tPrevention: []string{executor.PreventPreToolWrite}, Structured: true, MaxRounds: 0,\n+\t\tPrevention: []string{executor.PreventPreToolWrite}, Images: true, Structured: true, MaxRounds: 0,\n \t\tLimitations: append([]string{}, common...),\n@@ -146,3 +146,3 @@\n \t\tResume: executor.ResumeNone, Continuation: true, Usage: executor.UsageHarness,\n-\t\tPrevention: []string{executor.PreventPreToolWrite}, Blocker: true, MaxRounds: 0,\n+\t\tPrevention: []string{executor.PreventPreToolWrite}, Blocker: true, Images: true, MaxRounds: 0,\n \t\tLimitations: append([]string{}, common...),\n"
+      },
+      "executor/claudecode/args.go": {
+        "patch": "--- a/executor/claudecode/args.go\n+++ b/executor/claudecode/args.go\n@@ -19,2 +19,3 @@\n \t\"Scheduled wakeups are unavailable; await commands and their completion within the current round.\\n\" +\n+\timageReading +\n \ttargets +\n@@ -23,2 +24,6 @@\n const targets = \"Aim to finish within 6 rounds and 150 turns per round. These are targets, not limits: passing them does not end the run.\\n\"\n+\n+// imageReading tells the model that its own Read shows images. The shared testing rules in the task\n+// describe Kogen's native tools, whose file reading is text-only.\n+const imageReading = \"Your Read tool shows you a PNG, JPEG, GIF or WebP file as an image. Where the task says that file reading is text-only, or names view_image, it means Kogen's native tools: open the picture with Read instead. Open a picture before you say what it shows, and open two pictures one directly after the other before you say that they match. A large picture may reach you scaled down.\\n\"\n \n@@ -35,2 +40,3 @@\n \t\"Scheduled wakeups are unavailable; await commands and their completion within the current round.\\n\" +\n+\timageReading +\n \ttargets +\n@@ -43,2 +49,3 @@\n \t\"Scheduled wakeups are unavailable; await commands and their completion within the current round.\\n\" +\n+\timageReading +\n \ttargets +\n"
+      },
+      "executor/claudecode/stream.go": {
+        "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -475,2 +475,9 @@\n \t\tsize, items := resultSize(result[\"content\"])\n+\t\timages := resultImages(result[\"content\"])\n+\t\temitTool := func(e map[string]any) {\n+\t\t\tif images > 0 {\n+\t\t\t\te[\"result_images\"] = images\n+\t\t\t}\n+\t\t\tr.s.emit(e)\n+\t\t}\n \t\tresultErr, _ := result[\"is_error\"].(bool)\n@@ -491,3 +498,3 @@\n \t\t\t\t\tr.s.emit(map[string]any{\"event\": \"executor_hook\", \"round\": r.n, \"tool_use_id\": id, \"tool_name\": name, \"decision\": \"deny\", \"hook\": \"configuration\", \"message\": \"write tools are not available during Shape\"})\n-\t\t\t\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": true, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items, \"elapsed_ms\": r.toolElapsedMS(id)})\n+\t\t\t\t\temitTool(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": true, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items, \"elapsed_ms\": r.toolElapsedMS(id)})\n \t\t\t\t\tcontinue\n@@ -495,3 +502,3 @@\n \t\t\t\t// Claude Code refused the call before the hook and nothing was written.\n-\t\t\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": false, \"rejected_before_hook\": true, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items, \"elapsed_ms\": nil})\n+\t\t\t\temitTool(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": false, \"rejected_before_hook\": true, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items, \"elapsed_ms\": nil})\n \t\t\t\tcontinue\n@@ -509,3 +516,3 @@\n \t\t}\n-\t\tr.s.emit(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": denied, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items, \"elapsed_ms\": r.toolElapsedMS(id)})\n+\t\temitTool(map[string]any{\"event\": \"executor_tool\", \"round\": r.n, \"name\": name, \"tool_use_id\": id, \"denied\": denied, \"arguments\": r.arguments[id], \"result_bytes\": size, \"result_error\": resultErr, \"result_items\": items, \"elapsed_ms\": r.toolElapsedMS(id)})\n \t}\n@@ -587,2 +594,15 @@\n \n+// resultImages counts the image blocks of a tool result without retaining their data.\n+func resultImages(content any) int {\n+\tn := 0\n+\tblocks, _ := content.([]any)\n+\tfor _, item := range blocks {\n+\t\tblock, _ := item.(map[string]any)\n+\t\tif block[\"type\"] == \"image\" {\n+\t\t\tn++\n+\t\t}\n+\t}\n+\treturn n\n+}\n+\n // target is the file-system state of a guarded call's target path: observable (absent, or a\n"
+      },
+      "executor/live/live_test.go": {
+        "patch": "--- a/executor/live/live_test.go\n+++ b/executor/live/live_test.go\n@@ -205,3 +205,3 @@\n \t}\n-\tfor _, name := range []string{executor.Antigravity, \"antigravity-claude\"} {\n+\tfor _, name := range []string{executor.Antigravity, \"antigravity-claude\", executor.ClaudeCode} {\n \t\ta := agents[name]\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "the aggregate still declares no images",
+      "scenario": "The descriptor declares images for every role",
+      "step": "Then agent-tool-declares-image-reading: Images is true in its Capabilities",
+      "files": {
+        "executor/claudecode/claudecode.go": {
+          "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -118,3 +118,3 @@\n \t\t\tBlocker:      true,\n-\t\t\tImages:       true,\n+\t\t\tImages:       false,\n \t\t\tMaxRounds:    0,\n"
+        }
+      }
+    },
+    {
+      "name": "review still declares no images",
+      "scenario": "The descriptor declares images for every role",
+      "step": "And agent-tool-declares-image-reading: Images is true through For in each of the roles shape, build and review",
+      "files": {
+        "executor/claudecode/claudecode.go": {
+          "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -141,3 +141,3 @@\n \t\tResume: executor.ResumeNone, Continuation: true, Usage: executor.UsageHarness,\n-\t\tPrevention: []string{executor.PreventPreToolWrite}, Images: true, Structured: true, MaxRounds: 0,\n+\t\tPrevention: []string{executor.PreventPreToolWrite}, Structured: true, MaxRounds: 0,\n \t\tLimitations: append([]string{}, common...),\n"
+        }
+      }
+    },
+    {
+      "name": "the old limitation stays beside the new one",
+      "scenario": "The limitations say how images are opened",
+      "step": "Then agent-tool-declares-image-reading: the limitations of the roles are exactly",
+      "files": {
+        "executor/claudecode/claudecode.go": {
+          "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -130,2 +130,3 @@\n \t\t\"no exact persistent resume: same-session continuation only within a running role invocation\",\n+\t\t\"no Kogen-custodied typed images\",\n \t\t\"images are opened by the agent tool's own Read, not as Kogen-custodied typed images\",\n"
+        }
+      }
+    },
+    {
+      "name": "review is not told",
+      "scenario": "Every role is told that its Read shows images",
+      "step": "Then agent-tool-declares-image-reading: for each role the prompt on its standard input contains",
+      "files": {
+        "executor/claudecode/args.go": {
+          "patch": "--- a/executor/claudecode/args.go\n+++ b/executor/claudecode/args.go\n@@ -49,3 +49,2 @@\n \t\"Scheduled wakeups are unavailable; await commands and their completion within the current round.\\n\" +\n-\timageReading +\n \ttargets +\n"
+        }
+      }
+    },
+    {
+      "name": "every result item counts as an image",
+      "scenario": "The event of a completed call counts the images of its result",
+      "step": "Then agent-tool-declares-image-reading: the executor_tool events state",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -475,3 +475,3 @@\n \t\tsize, items := resultSize(result[\"content\"])\n-\t\timages := resultImages(result[\"content\"])\n+\t\t_, images := resultSize(result[\"content\"])\n \t\temitTool := func(e map[string]any) {\n"
+        }
+      }
+    },
+    {
+      "name": "the event carries the result content",
+      "scenario": "The event of a completed call counts the images of its result",
+      "step": "And agent-tool-declares-image-reading: no event contains \"QUJD\"",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -478,3 +478,3 @@\n \t\t\tif images > 0 {\n-\t\t\t\te[\"result_images\"] = images\n+\t\t\t\te[\"result_images\"], e[\"result\"] = images, result[\"content\"]\n \t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "the live image test has no case for this executor",
+      "scenario": "The live image test has a case for this executor behind the present switch",
+      "step": "Then agent-tool-declares-image-reading: they pass and list \"TestLiveImages/claude-code\" as skipped",
+      "files": {
+        "executor/live/live_test.go": {
+          "patch": "--- a/executor/live/live_test.go\n+++ b/executor/live/live_test.go\n@@ -205,3 +205,3 @@\n \t}\n-\tfor _, name := range []string{executor.Antigravity, \"antigravity-claude\", executor.ClaudeCode} {\n+\tfor _, name := range []string{executor.Antigravity, \"antigravity-claude\"} {\n \t\ta := agents[name]\n"
+        }
+      }
+    }
+  ]
+}

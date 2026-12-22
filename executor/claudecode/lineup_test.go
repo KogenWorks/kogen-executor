@@ -61,17 +61,24 @@ func TestClaudeLineupRoleProtocol(t *testing.T) {
 				t.Fatalf("%s: %v", role, err)
 			}
 			c, ok := d.For(role)
-			if !ok || c.Resume != executor.ResumeNone || !c.Continuation || c.Usage != executor.UsageHarness || c.Images || c.Probe || c.Workers || c.Blocker != (role == executor.RoleBuild) {
+			if !ok || c.Resume != executor.ResumeNone || !c.Continuation || c.Usage != executor.UsageHarness || !c.Images || c.Probe || c.Workers || c.Blocker != (role == executor.RoleBuild) {
 				t.Fatalf("%s capabilities %+v", role, c)
 			}
 			if want := role != executor.RoleBuild; c.Structured != want {
 				t.Fatalf("%s structured %v", role, c.Structured)
 			}
+			const (
+				oldImagesLimit = "no Kogen-custodied typed images"
+				newImagesLimit = "images are opened by the agent tool's own Read, not as Kogen-custodied typed images"
+			)
 			joined := strings.Join(c.Limitations, "|")
-			for _, must := range []string{"exact persistent resume", "typed images", "scratch probe", "working-window"} {
+			for _, must := range []string{"exact persistent resume", newImagesLimit, "scratch probe", "working-window"} {
 				if !strings.Contains(joined, must) {
 					t.Errorf("%s limitations omit %q: %v", role, must, c.Limitations)
 				}
+			}
+			if slices.Contains(c.Limitations, oldImagesLimit) {
+				t.Errorf("%s limitations still contain old %q: %v", role, oldImagesLimit, c.Limitations)
 			}
 		}
 		if s, _ := d.For(executor.RoleShape); !strings.Contains(strings.Join(s.Limitations, "|"), "no Shape workers") {

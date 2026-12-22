@@ -116,7 +116,7 @@ func (a *adapter) Describe() executor.Descriptor {
 			Usage:        executor.UsageHarness,
 			Prevention:   []string{executor.PreventPreToolWrite},
 			Blocker:      true,
-			Images:       false,
+			Images:       true,
 			MaxRounds:    0,
 		},
 	}
@@ -128,23 +128,23 @@ func (a *adapter) Describe() executor.Descriptor {
 func roleCapabilities() map[string]executor.RoleCapabilities {
 	common := []string{
 		"no exact persistent resume: same-session continuation only within a running role invocation",
-		"no Kogen-custodied typed images",
+		"images are opened by the agent tool's own Read, not as Kogen-custodied typed images",
 		"no Kogen scratch probe",
 		"no native working-window replay",
 	}
 	shape := executor.RoleCapabilities{
 		Resume: executor.ResumeNone, Continuation: true, Usage: executor.UsageHarness,
-		Prevention: []string{executor.PreventPreToolWrite}, Structured: true, MaxRounds: 0,
+		Prevention: []string{executor.PreventPreToolWrite}, Structured: true, Images: true, MaxRounds: 0,
 		Limitations: append(append([]string{}, common...), "no Shape workers", "research by Claude tools is harness-observed only, not a Kogen documentation record"),
 	}
 	review := executor.RoleCapabilities{
 		Resume: executor.ResumeNone, Continuation: true, Usage: executor.UsageHarness,
-		Prevention: []string{executor.PreventPreToolWrite}, Structured: true, MaxRounds: 0,
+		Prevention: []string{executor.PreventPreToolWrite}, Structured: true, Images: true, MaxRounds: 0,
 		Limitations: append([]string{}, common...),
 	}
 	build := executor.RoleCapabilities{
 		Resume: executor.ResumeNone, Continuation: true, Usage: executor.UsageHarness,
-		Prevention: []string{executor.PreventPreToolWrite}, Blocker: true, MaxRounds: 0,
+		Prevention: []string{executor.PreventPreToolWrite}, Blocker: true, Images: true, MaxRounds: 0,
 		Limitations: append([]string{}, common...),
 	}
 	return map[string]executor.RoleCapabilities{executor.RoleShape: shape, executor.RoleBuild: build, executor.RoleReview: review}

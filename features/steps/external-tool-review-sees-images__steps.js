@@ -72,15 +72,15 @@ function assertAntigravityForReviewImages(obs) {
   assert.equal(obs.for_review_images, true, `For(executor.RoleReview).Images got ${obs.for_review_images}, want true`);
 }
 
-function assertClaudeForReviewImagesFalse(obs) {
+function assertClaudeForReviewImages(obs) {
   assert.ok(obs, 'missing Claude Code descriptor observation');
   assert.equal(obs.for_review_ok, true, `Claude Code For(executor.RoleReview) ok got ${obs.for_review_ok}, want true`);
-  assert.equal(obs.for_review_images, false, `Claude Code For(executor.RoleReview).Images got ${obs.for_review_images}, want false`);
+  assert.equal(obs.for_review_images, true, `Claude Code For(executor.RoleReview).Images got ${obs.for_review_images}, want true`);
 }
 
-function assertClaudeCapabilitiesImagesFalse(obs) {
+function assertClaudeCapabilitiesImages(obs) {
   assert.ok(obs, 'missing Claude Code descriptor observation');
-  assert.equal(obs.capabilities_images, false, `Claude Code Capabilities.Images got ${obs.capabilities_images}, want false`);
+  assert.equal(obs.capabilities_images, true, `Claude Code Capabilities.Images got ${obs.capabilities_images}, want true`);
 }
 
 function checkLiveTestOutput(output, status, cmdDesc, requireNewSkip) {
@@ -139,15 +139,15 @@ function observerControl(mode) {
     for_review_images: true,
   };
   const goodClaude = {
-    capabilities_images: false,
+    capabilities_images: true,
     for_review_ok: true,
-    for_review_images: false,
+    for_review_images: true,
   };
   assertAntigravityCapabilitiesImages(goodAgy);
   assertAntigravityRoleImages(goodAgy);
   assertAntigravityForReviewImages(goodAgy);
-  assertClaudeForReviewImagesFalse(goodClaude);
-  assertClaudeCapabilitiesImagesFalse(goodClaude);
+  assertClaudeForReviewImages(goodClaude);
+  assertClaudeCapabilitiesImages(goodClaude);
   checkLiveTestOutput(
     realOutput.replace('\nPASS\n', '\n--- SKIP: TestLiveImages (0.00s)\nPASS\n'),
     0,
@@ -163,8 +163,8 @@ function observerControl(mode) {
   assert.throws(() => assertAntigravityCapabilitiesImages({...goodAgy, capabilities_images: false}), assert.AssertionError);
   assert.throws(() => assertAntigravityRoleImages({...goodAgy, roles: {shape: true, build: true, review: false}}), assert.AssertionError);
   assert.throws(() => assertAntigravityForReviewImages({...goodAgy, for_review_images: false}), assert.AssertionError);
-  assert.throws(() => assertClaudeForReviewImagesFalse({...goodClaude, for_review_images: true}), assert.AssertionError);
-  assert.throws(() => assertClaudeCapabilitiesImagesFalse({...goodClaude, capabilities_images: true}), assert.AssertionError);
+  assert.throws(() => assertClaudeForReviewImages({...goodClaude, for_review_images: false}), assert.AssertionError);
+  assert.throws(() => assertClaudeCapabilitiesImages({...goodClaude, capabilities_images: false}), assert.AssertionError);
   assert.throws(() => checkLiveTestOutput(realOutput, 0, cmdDesc, true), assert.AssertionError);
   console.log('observer rejected');
   process.exitCode = 1;
@@ -195,12 +195,12 @@ if (require.main === module) {
     this.claudeDesc = runDriver('claudecode');
   });
 
-  Then(PREFIX + 'Claude Code descriptor lookup for review returns Images false', function() {
-    assertClaudeForReviewImagesFalse(this.claudeDesc);
+  Then(PREFIX + 'Claude Code descriptor lookup for review returns Images true', function() {
+    assertClaudeForReviewImages(this.claudeDesc);
   });
 
-  Then(PREFIX + 'Claude Code Capabilities has Images false', function() {
-    assertClaudeCapabilitiesImagesFalse(this.claudeDesc);
+  Then(PREFIX + 'Claude Code Capabilities has Images true', function() {
+    assertClaudeCapabilitiesImages(this.claudeDesc);
   });
 
   When(PREFIX + 'go vet and go test run on {string} without KOGEN_LIVE_EXECUTORS', {timeout: 100000}, function(pkg) {

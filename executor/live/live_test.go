@@ -203,7 +203,7 @@ func TestLiveImages(t *testing.T) {
 		{name: "blue", color: color.RGBA{R: 0, G: 0, B: 255, A: 255}},
 		{name: "yellow", color: color.RGBA{R: 255, G: 255, B: 0, A: 255}},
 	}
-	for _, name := range []string{executor.Antigravity, "antigravity-claude"} {
+	for _, name := range []string{executor.Antigravity, "antigravity-claude", executor.ClaudeCode} {
 		a := agents[name]
 		t.Run(name, func(t *testing.T) {
 			if !isLiveEnabled(enabled, name) {

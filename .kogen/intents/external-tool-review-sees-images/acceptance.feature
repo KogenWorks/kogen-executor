@@ -1,7 +1,7 @@
 Feature: Report image support for Antigravity executor
   This feature verifies that antigravity.New().Describe() reports Images true
   for shape, build and review in RoleCapabilities and Capabilities including
-  For(executor.RoleReview), that the claudecode descriptor keeps Images false
+  For(executor.RoleReview), that the claudecode descriptor reports Images true
   for review, and that executor/live vets cleanly and skips the new live image
   case when KOGEN_LIVE_EXECUTORS is unset.
 
@@ -11,10 +11,10 @@ Feature: Report image support for Antigravity executor
     And external-tool-review-sees-images: Antigravity RoleCapabilities has Images true for shape, build and review
     And external-tool-review-sees-images: Antigravity descriptor lookup for review returns Images true
 
-  Scenario: Claude Code descriptor keeps Images false for review
+  Scenario: Claude Code descriptor reports Images true for review
     When external-tool-review-sees-images: the Claude Code executor descriptor is inspected
-    Then external-tool-review-sees-images: Claude Code descriptor lookup for review returns Images false
-    And external-tool-review-sees-images: Claude Code Capabilities has Images false
+    Then external-tool-review-sees-images: Claude Code descriptor lookup for review returns Images true
+    And external-tool-review-sees-images: Claude Code Capabilities has Images true
 
   Scenario: Live package vets cleanly and skips the new image case without the enable switch
     When external-tool-review-sees-images: go vet and go test run on "executor/live" without KOGEN_LIVE_EXECUTORS
