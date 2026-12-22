@@ -1,0 +1,61 @@
+{
+  "correct": {
+    "files": {
+      "executor/antigravity/stream.go": {
+        "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -16,6 +16,10 @@ import (\n // ceiling plus framing.\n const promptLimit = 16 << 20\n \n+// imageReading tells the agent that its own read_file shows images. The shared testing rules in\n+// the task describe Kogen's native tools, whose read_file is text-only.\n+const imageReading = \"Your read_file tool shows you a PNG or JPEG file as an image. Where the task says that file reading is text-only, or that only view_image delivers pixels, it means Kogen's native tools, not yours. Open a picture with read_file before you say what it shows, and open two pictures one directly after the other before you say that they match. \"\n+\n func (adapter) FirstPromptLimit(string) int { return promptLimit }\n \n func (a adapter) FirstPromptBytes(role string, b executor.Brief) int {\n@@ -29,7 +33,7 @@ func (a adapter) render(role, prompt string) string {\n \t} else {\n \t\tinstructions += \"Use built-in file editing tools for permitted changes. Kogen runs the checks. \"\n \t}\n-\tinstructions += \"Submit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field.\"\n+\tinstructions += imageReading + \"Submit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field.\"\n \treturn instructions + \"\\n\\n\" + prompt + \"\\n\\n\" + instructions\n }\n func inputFor(text string) io.Reader {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "review is not told",
+      "scenario": "Every role is told that its file reading shows images",
+      "step": "Then image-reading-is-stated-to-the-agent: the prompt of each role contains the image reading text",
+      "files": {
+        "executor/antigravity/stream.go": {
+          "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -33,7 +33,10 @@ func (a adapter) render(role, prompt string) string {\n \t} else {\n \t\tinstructions += \"Use built-in file editing tools for permitted changes. Kogen runs the checks. \"\n \t}\n-\tinstructions += imageReading + \"Submit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field.\"\n+\tif role != executor.RoleReview {\n+\t\tinstructions += imageReading\n+\t}\n+\tinstructions += \"Submit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field.\"\n \treturn instructions + \"\\n\\n\" + prompt + \"\\n\\n\" + instructions\n }\n func inputFor(text string) io.Reader {\n"
+        }
+      }
+    },
+    {
+      "name": "text after the submission sentences",
+      "scenario": "The submission sentence stays last and the other instructions stay as they were",
+      "step": "Then image-reading-is-stated-to-the-agent: in each prompt the image reading text and one space stand directly before the last \"Submit the requested fields directly\"",
+      "files": {
+        "executor/antigravity/stream.go": {
+          "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -33,7 +33,7 @@ func (a adapter) render(role, prompt string) string {\n \t} else {\n \t\tinstructions += \"Use built-in file editing tools for permitted changes. Kogen runs the checks. \"\n \t}\n-\tinstructions += imageReading + \"Submit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field.\"\n+\tinstructions += \"Submit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field. \" + imageReading\n \treturn instructions + \"\\n\\n\" + prompt + \"\\n\\n\" + instructions\n }\n func inputFor(text string) io.Reader {\n"
+        }
+      }
+    },
+    {
+      "name": "text replaces the read-only instruction of shape",
+      "scenario": "The submission sentence stays last and the other instructions stay as they were",
+      "step": "And image-reading-is-stated-to-the-agent: the shape brief stands between two equal copies of the instructions, which without the image reading text are",
+      "files": {
+        "executor/antigravity/stream.go": {
+          "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -29,7 +29,7 @@ func (a adapter) FirstPromptBytes(role string, b executor.Brief) int {\n func (a adapter) render(role, prompt string) string {\n \tinstructions := \"You are running a headless Kogen task. Work only in this checkout. Do not load skills, plugins or files outside it. \"\n \tif role == executor.RoleShape {\n-\t\tinstructions += \"This checkout is read-only for you: do not edit, create or delete any file. \"\n+\t\tinstructions += \"This checkout is read-only for you. \"\n \t} else {\n \t\tinstructions += \"Use built-in file editing tools for permitted changes. Kogen runs the checks. \"\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "text only in the copy after the brief",
+      "scenario": "The submission sentence stays last and the other instructions stay as they were",
+      "step": "And image-reading-is-stated-to-the-agent: the build and review briefs stand between two equal copies of the instructions, which without the image reading text are",
+      "files": {
+        "executor/antigravity/stream.go": {
+          "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -34,6 +34,9 @@ func (a adapter) render(role, prompt string) string {\n \t\tinstructions += \"Use built-in file editing tools for permitted changes. Kogen runs the checks. \"\n \t}\n \tinstructions += imageReading + \"Submit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field.\"\n+\tif role != executor.RoleShape {\n+\t\treturn strings.Replace(instructions, imageReading, \"\", 1) + \"\\n\\n\" + prompt + \"\\n\\n\" + instructions\n+\t}\n \treturn instructions + \"\\n\\n\" + prompt + \"\\n\\n\" + instructions\n }\n func inputFor(text string) io.Reader {\n"
+        }
+      }
+    },
+    {
+      "name": "size without the text",
+      "scenario": "The reported first prompt size is the size of the prompt with the text",
+      "step": "Then image-reading-is-stated-to-the-agent: FirstPromptBytes for each role and its brief is the byte length of the prompt that was sent",
+      "files": {
+        "executor/antigravity/stream.go": {
+          "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -23,7 +23,7 @@ const imageReading = \"Your read_file tool shows you a PNG or JPEG file as an ima\n func (adapter) FirstPromptLimit(string) int { return promptLimit }\n \n func (a adapter) FirstPromptBytes(role string, b executor.Brief) int {\n-\treturn len(a.render(role, b.Stable+\"\\n\\n\"+b.Dynamic))\n+\treturn len(a.render(role, b.Stable+\"\\n\\n\"+b.Dynamic)) - 2*len(imageReading)\n }\n \n func (a adapter) render(role, prompt string) string {\n"
+        }
+      }
+    }
+  ]
+}

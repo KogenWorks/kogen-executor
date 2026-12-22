@@ -193,6 +193,68 @@ echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"conv-lar
 	}
 }
 
+func TestPromptStatesImageReading(t *testing.T) {
+	const imageReading = "Your read_file tool shows you a PNG or JPEG file as an image. Where the task says that file reading is text-only, or that only view_image delivers pixels, it means Kogen's native tools, not yours. Open a picture with read_file before you say what it shows, and open two pictures one directly after the other before you say that they match."
+	bin := t.TempDir()
+	script := `#!/bin/sh
+if [ "$1" = "--version" ]; then
+  echo "1.0.0-fake"
+  exit 0
+fi
+/bin/cat > stdin.json
+echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"one","structured_output":{"summary":"ok"}}}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+
+	cases := []struct {
+		name string
+		role string
+	}{
+		{"shape", executor.RoleShape},
+		{"build", executor.RoleBuild},
+		{"review", executor.RoleReview},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			brief := executor.Brief{Stable: "Stäble brief ✓", Dynamic: "Dynämic files"}
+			size := adapter{}.FirstPromptBytes(tc.role, brief)
+			s, err := New().Start(context.Background(), executor.Task{Role: tc.role, Root: root, Schema: json.RawMessage(`{"type":"object"}`), Brief: brief}, nil)
+			if err != nil {
+				t.Fatalf("start got error %v, want nil", err)
+			}
+			t.Cleanup(func() { _ = s.Close() })
+			if _, err := s.Round(context.Background(), executor.Input{}); err != nil {
+				t.Fatalf("round got error %v, want nil", err)
+			}
+			raw, err := os.ReadFile(filepath.Join(root, "stdin.json"))
+			if err != nil {
+				t.Fatalf("read stdin capture got %v, want nil", err)
+			}
+			var v struct {
+				Message struct{ Content string }
+			}
+			if err := json.Unmarshal(raw, &v); err != nil {
+				t.Fatalf("unmarshal stdin got %v, want valid JSON", err)
+			}
+			sent := v.Message.Content
+			if !strings.Contains(sent, imageReading) {
+				t.Fatalf("prompt got %q, want it to contain %q", sent, imageReading)
+			}
+			at := strings.LastIndex(sent, "Submit the requested fields directly")
+			if at < 0 || !strings.HasSuffix(sent[:at], imageReading+" ") {
+				t.Fatalf("prompt got %q, want the image reading text and one space directly before the last submission sentence", sent)
+			}
+			if size != len(sent) {
+				t.Fatalf("FirstPromptBytes got %d, want %d", size, len(sent))
+			}
+		})
+	}
+}
+
 func TestPromptLimit(t *testing.T) {
 	bin := t.TempDir()
 	script := `#!/bin/sh

@@ -29,6 +29,7 @@ func (a adapter) render(role, prompt string) string {
 	} else {
 		instructions += "Use built-in file editing tools for permitted changes. Kogen runs the checks. "
 	}
+	instructions += "Your read_file tool shows you a PNG or JPEG file as an image. Where the task says that file reading is text-only, or that only view_image delivers pixels, it means Kogen's native tools, not yours. Open a picture with read_file before you say what it shows, and open two pictures one directly after the other before you say that they match. "
 	instructions += "Submit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field."
 	return instructions + "\n\n" + prompt + "\n\n" + instructions
 }
