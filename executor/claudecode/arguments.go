@@ -119,11 +119,16 @@ const authScheme = `[A-Za-z0-9!#$%&'*+.^_` + "`" + `|~-]+`
 
 const argValue = `\$'(?:\\.|[^'\\])*'|\\"(?:\\.|[^"\\])*\\"|\\'(?:\\.|[^'\\])*\\'|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"` + "`" + `;&|()<>]+`
 
+// unquotedByte matches one byte, or one escaped byte, of an unquoted header value.
+const unquotedByte = `(?:\\[\s\S]|[^\s\\'"` + "`" + `;&|()<>])`
+
 var (
-	reHeader     = regexp.MustCompile(`(?i)(?:^|\s)(?:(?:-H\s*|--(?:proxy-)?header(?:\s+|=))(?:"[A-Za-z0-9_-]+:(?:\\[\s\S]|[^"\\])*(?:(")|\\?\z)|'[A-Za-z0-9_-]+:[^'\r\n]*')|(?-i:-H)[A-Za-z0-9_-]+:(?:\\[\s\S]|[^\s\\'"` + "`" + `;&|()<>])+)`)
-	rePair       = regexp.MustCompile(`(?i)(["']?[A-Za-z0-9_.-]+["']?)(\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[redacted\][^\s,;}\]"']*|[^\s,;}\]"']+)`)
-	reBasicAuth  = regexp.MustCompile(`(^|\s)(?:-u(?:\s+|=)?|--user(?:\s+|=))(?:\$'(?:\\[^:]|\\|[^'\\:])*:(?:\\.|[^'\\])*'|"(?:\\[^:]|\\|[^"\\:])*:(?:\\.|[^"\\])*"|'[^':]*:[^']*'|[^\s:'"]*:[^\s'";&|()<>]*)`)
-	reProxyAuth  = regexp.MustCompile(`(^|\s)(?:-U(?:\s+|=)?|--proxy-user(?:\s+|=))(?:\$'(?:\\[^:]|\\|[^'\\:])*:(?:\\.|[^'\\])*'|"(?:\\[^:]|\\|[^"\\:])*:(?:\\.|[^"\\])*"|'[^':]*:[^']*'|[^\s:'"]*:[^\s'";&|()<>]*)`)
+	reHeader    = regexp.MustCompile(`(?i)(?:^|\s)(?:(?:-H\s*|--(?:proxy-)?header(?:\s+|=))(?:"[A-Za-z0-9_-]+:(?:\\[\s\S]|[^"\\])*(?:(")|\\?\z)|'[A-Za-z0-9_-]+:[^'\r\n]*')|(?-i:-H)[A-Za-z0-9_-]+:` + unquotedByte + `+|--(?:proxy-)?header=[A-Za-z0-9_-]+:` + unquotedByte + `*\\ ` + unquotedByte + `*)`)
+	rePair      = regexp.MustCompile(`(?i)(["']?[A-Za-z0-9_.-]+["']?)(\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[redacted\][^\s,;}\]"']*|[^\s,;}\]"']+)`)
+	reBasicAuth = regexp.MustCompile(`(^|\s)(?:-u(?:\s+|=)?|--user(?:\s+|=))(?:\$'(?:\\[^:]|\\|[^'\\:])*:(?:\\.|[^'\\])*'|"(?:\\[^:]|\\|[^"\\:])*:(?:\\.|[^"\\])*"|'[^':]*:[^']*'|[^\s:'"]*:[^\s'";&|()<>]*)`)
+	reProxyAuth = regexp.MustCompile(`(^|\s)(?:-U(?:\s+|=)?|--proxy-user(?:\s+|=)?)(?:\$'(?:\\[^:]|\\|[^'\\:])*:(?:\\.|[^'\\])*'|"(?:\\[^:]|\\|[^"\\:])*:(?:\\.|[^"\\])*"|'[^':]*:[^']*'|[^\s:'"]*:[^\s'";&|()<>]*)`)
+	// reQuotedAuth is a login whose quotes stand around the whole word, flag included.
+	reQuotedAuth = regexp.MustCompile(`(^|\s)(?:"(?:-[uU]|--user=|--proxy-user)(?:\\[^:]|\\|[^"\\:])*:(?:\\.|[^"\\])*"|'(?:-[uU]|--user=|--proxy-user)[^':]*:[^']*')`)
 	rePrivateKey = regexp.MustCompile(`(?s)-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY-----|\z)`)
 	reURLAuth    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]*:)[^\s/@]+(@)`)
 	reAuthHeader = regexp.MustCompile(`(?i)(Authorization:\s*` + authScheme + `\s+)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s'"]+)`)
@@ -165,7 +170,9 @@ func redactSecrets(s string, envValues []string) string {
 		quote := strings.IndexAny(match[:colon], "\"'")
 		nameStart := quote + 1
 		if quote < 0 {
-			nameStart = strings.Index(match, "-H") + 2
+			if nameStart = strings.IndexByte(match[:colon], '=') + 1; nameStart == 0 {
+				nameStart = strings.Index(match, "-H") + 2
+			}
 		}
 		rawName := match[nameStart:colon]
 		name := strings.ToUpper(rawName)
@@ -184,7 +191,7 @@ func redactSecrets(s string, envValues []string) string {
 	})
 	s = redactCookies(s)
 	s = reAuthHeader.ReplaceAllString(s, "${1}"+redactMark)
-	for _, re := range []*regexp.Regexp{reBasicAuth, reProxyAuth} {
+	for _, re := range []*regexp.Regexp{reQuotedAuth, reBasicAuth, reProxyAuth} {
 		s = replaceMatches(re, s, func(s string, m []int) string {
 			match := s[m[0]:m[1]]
 			colon := strings.IndexByte(match, ':')

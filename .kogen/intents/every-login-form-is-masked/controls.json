@@ -1,0 +1,81 @@
+{
+ "correct": {
+  "files": {
+   "executor/claudecode/arguments.go": {
+    "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -137,2 +137,18 @@\n \n+var (\n+\treQuotedLogin = regexp.MustCompile(`(^|\\s)(?:` +\n+\t\t`\"(?:-u|--user=|-U|--proxy-user)(?:\\\\[^:]|[^\"\\\\:])*:(?:\\\\[\\s\\S]|[^\"\\\\])*\"|` +\n+\t\t`'(?:-u|--user=|-U|--proxy-user)[^':]*:[^']*')`)\n+\treGluedProxyAuth = regexp.MustCompile(`(^|\\s)--proxy-user(?:` +\n+\t\t`\\$'(?:\\\\[^:]|[^'\\\\:])*:(?:\\\\[\\s\\S]|[^'\\\\])*'|` +\n+\t\t`\"(?:\\\\[^:]|[^\"\\\\:])*:(?:\\\\[\\s\\S]|[^\"\\\\])*\"|` +\n+\t\t`'[^':]*:[^']*'|` +\n+\t\t`[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n+\treEscapedHeader = regexp.MustCompile(`(?i)(?:^|\\s)--(?:proxy-)?header=[A-Za-z0-9_-]+:` +\n+\t\tescapedText + `*\\\\ ` + escapedText + `*`)\n+)\n+\n+// escapedText is one character of an unquoted shell word, or one escaped character.\n+const escapedText = `(?:\\\\[\\s\\S]|[^\\s\\\\'\"\\x60;&|()<>])`\n+\n // secretEnvValues are the values of the secret-named NAME=VALUE entries of env that are long\n@@ -161,3 +177,3 @@\n \ts = reURLAuth.ReplaceAllString(s, \"${1}\"+redactMark+\"${2}\")\n-\ts = replaceMatches(reHeader, s, func(s string, m []int) string {\n+\tmaskHeader := func(s string, m []int) string {\n \t\tmatch := s[m[0]:m[1]]\n@@ -168,2 +184,5 @@\n \t\t\tnameStart = strings.Index(match, \"-H\") + 2\n+\t\t\tif equals := strings.IndexByte(match[:colon], '='); equals >= 0 {\n+\t\t\t\tnameStart = equals + 1\n+\t\t\t}\n \t\t}\n@@ -183,6 +202,8 @@\n \t\treturn match[:start] + redactMark + match[end:]\n-\t})\n+\t}\n+\ts = replaceMatches(reHeader, s, maskHeader)\n+\ts = replaceMatches(reEscapedHeader, s, maskHeader)\n \ts = redactCookies(s)\n \ts = reAuthHeader.ReplaceAllString(s, \"${1}\"+redactMark)\n-\tfor _, re := range []*regexp.Regexp{reBasicAuth, reProxyAuth} {\n+\tfor _, re := range []*regexp.Regexp{reBasicAuth, reProxyAuth, reGluedProxyAuth, reQuotedLogin} {\n \t\ts = replaceMatches(re, s, func(s string, m []int) string {\n"
+   }
+  }
+ },
+ "wrong": [
+  {
+   "name": "an escaped quote ends a double-quoted whole word",
+   "scenario": "Mask a login whose quotes stand around the whole word",
+   "step": "Then every-login-form-is-masked: the command summaries are exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -139,3 +139,3 @@\n \treQuotedLogin = regexp.MustCompile(`(^|\\s)(?:` +\n-\t\t`\"(?:-u|--user=|-U|--proxy-user)(?:\\\\[^:]|[^\"\\\\:])*:(?:\\\\[\\s\\S]|[^\"\\\\])*\"|` +\n+\t\t`\"(?:-u|--user=|-U|--proxy-user)(?:\\\\[^:]|[^\"\\\\:])*:[^\"]*\"|` +\n \t\t`'(?:-u|--user=|-U|--proxy-user)[^':]*:[^']*')`)\n"
+    }
+   }
+  },
+  {
+   "name": "the closing quote of the whole word is lost",
+   "scenario": "Mask a login whose quotes stand around the whole word",
+   "step": "Then every-login-form-is-masked: the command summaries are exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -212,3 +212,3 @@\n \t\t\tsuffix := \"\"\n-\t\t\tif match[len(match)-1] == '\\'' || match[len(match)-1] == '\"' {\n+\t\t\tif re != reQuotedLogin && match[len(match)-1] == '\\'' || match[len(match)-1] == '\"' {\n \t\t\t\tsuffix = match[len(match)-1:]\n"
+    }
+   }
+  },
+  {
+   "name": "the quoted user-agent flag is taken for a login",
+   "scenario": "Mask a login whose quotes stand around the whole word",
+   "step": "Then every-login-form-is-masked: the command summaries are exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -140,3 +140,3 @@\n \t\t`\"(?:-u|--user=|-U|--proxy-user)(?:\\\\[^:]|[^\"\\\\:])*:(?:\\\\[\\s\\S]|[^\"\\\\])*\"|` +\n-\t\t`'(?:-u|--user=|-U|--proxy-user)[^':]*:[^']*')`)\n+\t\t`'(?:-u|--user|-U|--proxy-user)[^':]*:[^']*')`)\n \treGluedProxyAuth = regexp.MustCompile(`(^|\\s)--proxy-user(?:` +\n"
+    }
+   }
+  },
+  {
+   "name": "a glued proxy login in single quotes stays readable",
+   "scenario": "Mask a login glued to the proxy-user flag",
+   "step": "Then every-login-form-is-masked: the command summaries are exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -144,3 +144,2 @@\n \t\t`\"(?:\\\\[^:]|[^\"\\\\:])*:(?:\\\\[\\s\\S]|[^\"\\\\])*\"|` +\n-\t\t`'[^':]*:[^']*'|` +\n \t\t`[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n"
+    }
+   }
+  },
+  {
+   "name": "a header that is not secret is masked too",
+   "scenario": "Mask a secret header that continues over escaped spaces",
+   "step": "Then every-login-form-is-masked: the command summaries are exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -204,3 +204,6 @@\n \ts = replaceMatches(reHeader, s, maskHeader)\n-\ts = replaceMatches(reEscapedHeader, s, maskHeader)\n+\ts = replaceMatches(reEscapedHeader, s, func(s string, m []int) string {\n+\t\tmatch := s[m[0]:m[1]]\n+\t\treturn match[:strings.IndexByte(match, ':')+1] + redactMark\n+\t})\n \ts = redactCookies(s)\n"
+    }
+   }
+  },
+  {
+   "name": "proxy-header values are left out",
+   "scenario": "Mask a secret header that continues over escaped spaces",
+   "step": "Then every-login-form-is-masked: the command summaries are exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -146,3 +146,3 @@\n \t\t`[^\\s:'\"]*:[^\\s'\";&|()<>]*)`)\n-\treEscapedHeader = regexp.MustCompile(`(?i)(?:^|\\s)--(?:proxy-)?header=[A-Za-z0-9_-]+:` +\n+\treEscapedHeader = regexp.MustCompile(`(?i)(?:^|\\s)--header=[A-Za-z0-9_-]+:` +\n \t\tescapedText + `*\\\\ ` + escapedText + `*`)\n"
+    }
+   }
+  },
+  {
+   "name": "a header without an escaped space loses its output of today",
+   "scenario": "Mask a secret header that continues over escaped spaces",
+   "step": "Then every-login-form-is-masked: the command summaries are exactly:",
+   "files": {
+    "executor/claudecode/arguments.go": {
+     "patch": "--- a/executor/claudecode/arguments.go\n+++ b/executor/claudecode/arguments.go\n@@ -147,3 +147,3 @@\n \treEscapedHeader = regexp.MustCompile(`(?i)(?:^|\\s)--(?:proxy-)?header=[A-Za-z0-9_-]+:` +\n-\t\tescapedText + `*\\\\ ` + escapedText + `*`)\n+\t\tescapedText + `+`)\n )\n"
+    }
+   }
+  }
+ ]
+}
