@@ -13,8 +13,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-loop/sys"
 )
 
 type adapter struct{}
@@ -100,9 +102,27 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	if ctx.Err() != nil {
 		return executor.RoundResult{}, contextError(ctx)
 	}
-	if err := cmd.Start(); err != nil {
+	// Standard error has its own pipe, not one that cmd.Wait waits for, so that a child agy
+	// leaves behind cannot hold the round.
+	stderr, stderrEnd, err := os.Pipe()
+	if err != nil {
+		return executor.RoundResult{}, executor.Fail(executor.ReasonFailed, "could not pipe agy output")
+	}
+	cmd.Stderr = stderrEnd
+	err = cmd.Start()
+	stderrEnd.Close()
+	if err != nil {
+		stderr.Close()
 		return executor.RoundResult{}, executor.Fail(executor.ReasonUnavailable, "agy is missing")
 	}
+	var last lastLine
+	drained := make(chan struct{})
+	go func() {
+		// Reads to the end even after the round, so a child left behind can keep writing.
+		defer close(drained)
+		defer stderr.Close()
+		_, _ = io.Copy(&last, stderr)
+	}()
 	var sil *executor.Silence
 	var silC <-chan struct{}
 	if stream {
@@ -149,14 +169,24 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	if silent.Load() {
 		return executor.RoundResult{}, sil.Err()
 	}
+	cause := func() string {
+		select {
+		case <-drained:
+		case <-time.After(stderrGrace):
+		}
+		return failureCause(final, last.String(), cmd.Env)
+	}
 	data := bytes.TrimSpace(out.Bytes())
 	if stream && streamErr == nil {
 		candidate := *s
 		r, err := candidate.submission(final)
 		if waitErr != nil {
-			err = executor.Fail(executor.ReasonFailed, "agy exited unsuccessfully: "+waitErr.Error())
+			err = executor.Fail(executor.ReasonFailed, "agy exited unsuccessfully: "+waitErr.Error()+cause())
 		} else {
 			s.conversation, s.totals = candidate.conversation, candidate.totals
+			if e, ok := sys.AsError(err); ok && e.Detail == unfinished {
+				err = executor.Fail(executor.ReasonFailed, unfinished+cause())
+			}
 		}
 		if err != nil {
 			if s.emit != nil {
@@ -167,7 +197,7 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 		return r, nil
 	}
 	if waitErr != nil {
-		return executor.RoundResult{}, executor.Fail(executor.ReasonFailed, "agy exited unsuccessfully: "+waitErr.Error())
+		return executor.RoundResult{}, executor.Fail(executor.ReasonFailed, "agy exited unsuccessfully: "+waitErr.Error()+cause())
 	}
 	if streamErr != nil {
 		return executor.RoundResult{}, streamErr

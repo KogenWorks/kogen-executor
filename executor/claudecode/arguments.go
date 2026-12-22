@@ -235,6 +235,12 @@ func redactSecrets(s string, envValues []string) string {
 	return b.String()
 }
 
+// RedactSecrets masks s as this adapter masks what it reports, for the other adapters. env holds
+// NAME=VALUE entries whose secret values are masked too.
+func RedactSecrets(s string, env []string) string {
+	return redactSecrets(s, secretEnvValues(env))
+}
+
 // redactAssignments replaces the VALUE of every secret-named NAME=VALUE in s. Each '=' is checked
 // with the maximal NAME directly before it, so a non-secret value never hides a later secret
 // assignment (--from-literal=password=x).

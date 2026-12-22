@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/KogenAI/kogen-executor/executor"
@@ -149,6 +150,66 @@ func TestNonzeroExitRejectsValidOutput(t *testing.T) {
 			wantEvent := map[string]any{"event": "executor_round_failed", "role": executor.RoleShape, "executor": executor.Antigravity, "usage": r.Usage, "session_id": s.Handle().SessionID}
 			if len(failed) != 1 || !reflect.DeepEqual(failed[0], wantEvent) {
 				t.Fatalf("failure events got %+v, want %+v", failed, wantEvent)
+			}
+		})
+	}
+}
+
+func TestFailedRoundNamesCause(t *testing.T) {
+	root := t.TempDir()
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.2; exit 0; fi\nprintf '%s\\n' \"$OUTPUT\"\nprintf '%s' \"$ERRORS\" >&2\nexit \"$STATUS\"\n"
+	if err := os.WriteFile(filepath.Join(root, "agy"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root)
+	result := func(fields string) string { return `{"event":"result","result":{` + fields + `}}` }
+	success := result(`"status":"SUCCESS","response":"all done","conversation_id":"one","structured_output":{}`)
+	const lines = "warming up\nnetwork lost\n\n"
+	const exited = "agy exited unsuccessfully: exit status 3"
+	const unsuccessful = "agy did not finish successfully"
+	for _, tc := range []struct {
+		name, output, stderr, status string
+		plain                        bool
+		want                         string
+	}{
+		{"streamed exit", "", lines, "3", false, exited + ": network lost"},
+		{"plain exit", "", lines, "3", true, exited + ": network lost"},
+		{"result error, exit", result(`"status":"ERROR","error":"refused","response":"partial"`), lines, "3", false, exited + ": refused"},
+		{"result error, exit 0", result(`"status":"ERROR","error":"refused","response":"partial"`), lines, "0", false, unsuccessful + ": refused"},
+		{"result error message", result(`"status":"ERROR","error":{"message":"refused"},"response":"partial"`), lines, "0", false, unsuccessful + ": refused"},
+		{"result response", result(`"status":"ERROR","response":"partial"`), lines, "0", false, unsuccessful + ": partial"},
+		{"successful result, failed exit", success, lines, "3", false, exited + ": network lost"},
+		{"rejected stream", result(`"status":"ERROR","error":"refused"`) + "\n{}", lines, "3", false, exited + ": network lost"},
+		{"streamed exit, no message", "", "", "3", false, exited},
+		{"plain exit, no message", "", "", "3", true, exited},
+		{"result, no message", result(`"status":"ERROR"`), "", "0", false, unsuccessful},
+		{"success", success, lines, "0", false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("OUTPUT", tc.output)
+			t.Setenv("ERRORS", tc.stderr)
+			t.Setenv("STATUS", tc.status)
+			task := executor.Task{Role: executor.RoleShape, Root: root}
+			if !tc.plain {
+				task.Schema = json.RawMessage(`{}`)
+			}
+			var events []map[string]any
+			s, err := New().Start(context.Background(), task, func(event map[string]any) { events = append(events, event) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.Round(context.Background(), executor.Input{})
+			if got, _ := json.Marshal(events); strings.Contains(string(got), "network lost") {
+				t.Fatalf("events got %s, want no standard error output", got)
+			}
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("error got %v, want nil", err)
+				}
+				return
+			}
+			if e, ok := sys.AsError(err); !ok || e.Reason != executor.ReasonFailed || e.Detail != tc.want {
+				t.Fatalf("error got %v, want executor/failed with %q", err, tc.want)
 			}
 		})
 	}

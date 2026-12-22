@@ -24,6 +24,9 @@ func delta(total, previous *int) *int {
 	return &n
 }
 
+// unfinished is the failure detail of a result whose status is not SUCCESS; Round adds its cause.
+const unfinished = "agy did not finish successfully"
+
 // Schema-driven tasks consume only agy's final structured output. Its response
 // text can contain commentary and multiple copies of the submitted object.
 func (s *session) submission(data []byte) (executor.RoundResult, error) {
@@ -62,7 +65,7 @@ func (s *session) submission(data []byte) (executor.RoundResult, error) {
 	}
 	r := executor.RoundResult{Ending: executor.EndFinish, Usage: executor.Usage{Input: u.Input, Output: u.Output, Cached: u.Cached, Reasoning: u.Reasoning, Source: source, State: state}}
 	if env.Status != "SUCCESS" {
-		return r, executor.Fail(executor.ReasonFailed, "agy did not finish successfully")
+		return r, executor.Fail(executor.ReasonFailed, unfinished)
 	}
 	if env.ID == "" || strings.HasPrefix(env.ID, "-") || strings.IndexFunc(env.ID, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 || (s.conversation != "" && s.conversation != env.ID) {
 		return r, executor.Fail(executor.ReasonProtocol, "agy conversation id missing or changed")
