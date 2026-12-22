@@ -44,6 +44,10 @@ type fakeConfig struct {
 	Version string `json:"version"`
 	// Auth is the raw `auth status --json` output (default: signed in with claude.ai).
 	Auth string `json:"auth"`
+	// BeforeInit are events emitted before the init event.
+	BeforeInit []map[string]any `json:"before_init"`
+	// NoInit leaves out the init event.
+	NoInit bool `json:"no_init"`
 	// Init is merged into the init event; a null value deletes the key.
 	Init map[string]any `json:"init"`
 	// Result is merged into the result event; a null value deletes the key.
@@ -213,7 +217,12 @@ func fakeClaude(cfgPath string, args []string) int {
 		init["apiKeySource"] = "ANTHROPIC_API_KEY"
 	}
 	merge(init, cfg.Init)
-	out(init)
+	for _, event := range cfg.BeforeInit {
+		out(event)
+	}
+	if !cfg.NoInit {
+		out(init)
+	}
 	if n <= len(cfg.RoundEvents) {
 		for _, event := range cfg.RoundEvents[n-1] {
 			out(event)

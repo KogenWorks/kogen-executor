@@ -1,0 +1,67 @@
+{
+ "correct": {
+  "files": {
+   "executor/claudecode/stream.go": {
+    "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -160,6 +160,9 @@ func (r *roundRun) lineReceived(b, received []byte) error {\n \t\tcase typ == \"system\" && sub == \"init\":\n \t\tcase typ == \"system\" && (sub == \"hook_started\" || sub == \"hook_response\" || sub == \"plugin_install\"):\n \t\t\treturn nil // the documented startup events that may precede init\n+\t\tcase typ == \"system\":\n+\t\t\tr.ignore(typ, sub) // a startup event Kogen does not know; init must still follow\n+\t\t\treturn nil\n \t\tdefault:\n \t\t\treturn executor.Fail(executor.ReasonProtocol, \"the first event was \"+quoteBound(typ+\"/\"+sub)+\", not system/init\")\n \t\t}\n"
+   },
+   "executor/claudecode/fake_test.go": {
+    "patch": "--- a/executor/claudecode/fake_test.go\n+++ b/executor/claudecode/fake_test.go\n@@ -44,6 +44,8 @@ type fakeConfig struct {\n \tVersion string `json:\"version\"`\n \t// Auth is the raw `auth status --json` output (default: signed in with claude.ai).\n \tAuth string `json:\"auth\"`\n+\t// BeforeInit are the events emitted before the init event.\n+\tBeforeInit []map[string]any `json:\"before_init\"`\n \t// Init is merged into the init event; a null value deletes the key.\n \tInit map[string]any `json:\"init\"`\n \t// Result is merged into the result event; a null value deletes the key.\n@@ -58,6 +60,8 @@ type fakeConfig struct {\n \tSkipHook bool `json:\"skip_hook\"`\n \t// IgnoreDeny makes a denied write run anyway, reported as a success.\n \tIgnoreDeny bool `json:\"ignore_deny\"`\n+\t// NoInit ends the stream after BeforeInit with exit code ExitCode.\n+\tNoInit bool `json:\"no_init\"`\n \t// NoResult ends the stream after init with exit code ExitCode.\n \tNoResult bool `json:\"no_result\"`\n \tExitCode int  `json:\"exit_code\"`\n@@ -213,6 +217,12 @@ func fakeClaude(cfgPath string, args []string) int {\n \t\tinit[\"apiKeySource\"] = \"ANTHROPIC_API_KEY\"\n \t}\n \tmerge(init, cfg.Init)\n+\tfor _, event := range cfg.BeforeInit {\n+\t\tout(event)\n+\t}\n+\tif cfg.NoInit {\n+\t\treturn cfg.ExitCode\n+\t}\n \tout(init)\n \tif n <= len(cfg.RoundEvents) {\n \t\tfor _, event := range cfg.RoundEvents[n-1] {\n"
+   },
+   "executor/claudecode/adapter_test.go": {
+    "patch": "--- a/executor/claudecode/adapter_test.go\n+++ b/executor/claudecode/adapter_test.go\n@@ -618,6 +618,49 @@ func TestInitNotFirst(t *testing.T) {\n \twantError(t, (&roundRun{s: &session{}}).line([]byte(`[1]`)), \"executor/protocol\")\n }\n \n+func TestUnknownStartupEvents(t *testing.T) {\n+\tt.Parallel()\n+\tsystem := func(sub string) map[string]any { return map[string]any{\"type\": \"system\", \"subtype\": sub} }\n+\tassistant := map[string]any{\"type\": \"assistant\", \"message\": map[string]any{\"content\": []any{}}}\n+\trefused := `the first event was \"assistant/\", not system/init`\n+\tfor _, tc := range []struct {\n+\t\tname    string\n+\t\tbefore  []map[string]any\n+\t\tnoInit  bool\n+\t\tdetail  string // of the protocol failure; empty when the round succeeds\n+\t\tignored map[string]int\n+\t}{\n+\t\t{\"one unknown\", []map[string]any{system(\"dev_intent\")}, false, \"\", map[string]int{\"system/dev_intent\": 1}},\n+\t\t{\"two unknown\", []map[string]any{system(\"dev_intent\"), system(\"other_notice\")}, false, \"\", map[string]int{\"system/dev_intent\": 1, \"system/other_notice\": 1}},\n+\t\t{\"known are not counted\", []map[string]any{system(\"hook_started\"), system(\"hook_response\"), system(\"plugin_install\"), system(\"dev_intent\")}, false, \"\", map[string]int{\"system/dev_intent\": 1}},\n+\t\t{\"assistant first\", []map[string]any{assistant}, false, refused, nil},\n+\t\t{\"assistant after unknown\", []map[string]any{system(\"dev_intent\"), assistant}, false, refused, map[string]int{\"system/dev_intent\": 1}},\n+\t\t{\"no init\", []map[string]any{system(\"dev_intent\")}, true, \"Claude Code ended without any event stream\", map[string]int{\"system/dev_intent\": 1}},\n+\t} {\n+\t\tt.Run(tc.name, func(t *testing.T) {\n+\t\t\tt.Parallel()\n+\t\t\th := newHarness(t, fakeConfig{BeforeInit: tc.before, NoInit: tc.noInit, RoundEvents: [][]map[string]any{{assistant}}, Script: oneRound(finishRound)})\n+\t\t\tres, err := h.startOK().Round(context.Background(), executor.Input{})\n+\t\t\tterminal := \"executor_round_ended\"\n+\t\t\tif tc.detail != \"\" {\n+\t\t\t\tterminal = \"executor_round_failed\"\n+\t\t\t\tif e := wantError(t, err, \"executor/protocol\"); e.Detail != tc.detail {\n+\t\t\t\t\tt.Fatalf(\"got detail %q, want %q\", e.Detail, tc.detail)\n+\t\t\t\t}\n+\t\t\t} else if err != nil || res.Ending != executor.EndFinish || res.Claim != \"done\" {\n+\t\t\t\tt.Fatalf(\"got %+v, %v; want the scripted result\", res, err)\n+\t\t\t}\n+\t\t\tevents := h.eventsNamed(terminal)\n+\t\t\tif len(events) != 1 {\n+\t\t\t\tt.Fatalf(\"got events %v, want one %s\", h.events, terminal)\n+\t\t\t}\n+\t\t\tif got, _ := events[0][\"ignored_events\"].(map[string]int); !reflect.DeepEqual(got, tc.ignored) {\n+\t\t\t\tt.Fatalf(\"got ignored_events %v, want %v\", got, tc.ignored)\n+\t\t\t}\n+\t\t})\n+\t}\n+}\n+\n func TestLivenessFailure(t *testing.T) {\n \tt.Parallel()\n \th := newHarness(t, fakeConfig{SkipHook: true, Script: oneRound(conformance.RoundScript{\n"
+   }
+  }
+ },
+ "wrong": [
+  {
+   "name": "an unknown startup event is ignored without being counted",
+   "scenario": "An unknown system event before init is ignored and counted",
+   "step": "And unknown-startup-events-are-ignored: its terminal event has exactly these ignored_events:",
+   "files": {
+    "executor/claudecode/stream.go": {
+     "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -161,7 +161,6 @@ func (r *roundRun) lineReceived(b, received []byte) error {\n \t\tcase typ == \"system\" && (sub == \"hook_started\" || sub == \"hook_response\" || sub == \"plugin_install\"):\n \t\t\treturn nil // the documented startup events that may precede init\n \t\tcase typ == \"system\":\n-\t\t\tr.ignore(typ, sub) // a startup event Kogen does not know; init must still follow\n \t\t\treturn nil\n \t\tdefault:\n \t\t\treturn executor.Fail(executor.ReasonProtocol, \"the first event was \"+quoteBound(typ+\"/\"+sub)+\", not system/init\")\n"
+    }
+   }
+  },
+  {
+   "name": "unknown startup events share one key without their subtype",
+   "scenario": "Two different unknown system subtypes before init are counted under their own keys",
+   "step": "And unknown-startup-events-are-ignored: its terminal event has exactly these ignored_events:",
+   "files": {
+    "executor/claudecode/stream.go": {
+     "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -161,7 +161,7 @@ func (r *roundRun) lineReceived(b, received []byte) error {\n \t\tcase typ == \"system\" && (sub == \"hook_started\" || sub == \"hook_response\" || sub == \"plugin_install\"):\n \t\t\treturn nil // the documented startup events that may precede init\n \t\tcase typ == \"system\":\n-\t\t\tr.ignore(typ, sub) // a startup event Kogen does not know; init must still follow\n+\t\t\tr.ignore(typ, \"\") // a startup event Kogen does not know; init must still follow\n \t\t\treturn nil\n \t\tdefault:\n \t\t\treturn executor.Fail(executor.ReasonProtocol, \"the first event was \"+quoteBound(typ+\"/\"+sub)+\", not system/init\")\n"
+    }
+   }
+  },
+  {
+   "name": "the known startup events are counted as ignored",
+   "scenario": "The known startup events before init are still accepted and not counted",
+   "step": "And unknown-startup-events-are-ignored: its terminal event has exactly these ignored_events:",
+   "files": {
+    "executor/claudecode/stream.go": {
+     "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -159,6 +159,7 @@ func (r *roundRun) lineReceived(b, received []byte) error {\n \t\tswitch {\n \t\tcase typ == \"system\" && sub == \"init\":\n \t\tcase typ == \"system\" && (sub == \"hook_started\" || sub == \"hook_response\" || sub == \"plugin_install\"):\n+\t\t\tr.ignore(typ, sub)\n \t\t\treturn nil // the documented startup events that may precede init\n \t\tcase typ == \"system\":\n \t\t\tr.ignore(typ, sub) // a startup event Kogen does not know; init must still follow\n"
+    }
+   }
+  },
+  {
+   "name": "an assistant event before init is accepted",
+   "scenario": "An assistant event as the first event still fails the round",
+   "step": "Then unknown-startup-events-are-ignored: the round fails with reason \"protocol\" and the detail:",
+   "files": {
+    "executor/claudecode/stream.go": {
+     "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -160,7 +160,7 @@ func (r *roundRun) lineReceived(b, received []byte) error {\n \t\tcase typ == \"system\" && sub == \"init\":\n \t\tcase typ == \"system\" && (sub == \"hook_started\" || sub == \"hook_response\" || sub == \"plugin_install\"):\n \t\t\treturn nil // the documented startup events that may precede init\n-\t\tcase typ == \"system\":\n+\t\tcase typ == \"system\" || typ == \"assistant\":\n \t\t\tr.ignore(typ, sub) // a startup event Kogen does not know; init must still follow\n \t\t\treturn nil\n \t\tdefault:\n"
+    }
+   }
+  },
+  {
+   "name": "a stream with only an unknown startup event succeeds",
+   "scenario": "A stream that ends after an unknown system event without init does not succeed",
+   "step": "Then unknown-startup-events-are-ignored: the round does not succeed",
+   "files": {
+    "executor/claudecode/stream.go": {
+     "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -675,6 +675,9 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro\n \t\tif exit != 0 {\n \t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonFailed, \"Claude Code \"+r.processEnd(exit)+\" before starting\"+stderrTail(stderrPath, s.a.redact))\n \t\t}\n+\t\tif len(r.ignored) != 0 {\n+\t\t\treturn executor.RoundResult{Ending: executor.EndFinish}, nil\n+\t\t}\n \t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"Claude Code ended without any event stream\")\n \t}\n \tif r.result == nil {\n"
+    }
+   }
+  }
+ ]
+}

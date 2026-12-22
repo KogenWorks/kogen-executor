@@ -618,6 +618,58 @@ func TestInitNotFirst(t *testing.T) {
 	wantError(t, (&roundRun{s: &session{}}).line([]byte(`[1]`)), "executor/protocol")
 }
 
+func TestEventsBeforeInit(t *testing.T) {
+	t.Parallel()
+	system := func(sub string) map[string]any { return map[string]any{"type": "system", "subtype": sub} }
+	assistant := map[string]any{"type": "assistant", "message": map[string]any{"content": []any{}}}
+	const notInit = `the first event was "assistant/", not system/init`
+	cases := []struct {
+		name    string
+		before  []map[string]any
+		noInit  bool // the stream ends after the events in before
+		detail  string
+		ignored map[string]int
+	}{
+		{name: "unknown system events", before: []map[string]any{system("dev_intent"), system("other_notice"), system("compact_boundary")},
+			ignored: map[string]int{"system/dev_intent": 1, "system/other_notice": 1, "system/compact_boundary": 1}},
+		{name: "known startup events", before: []map[string]any{system("hook_started"), system("hook_response"), system("plugin_install")}},
+		{name: "assistant first", before: []map[string]any{assistant}, detail: notInit},
+		{name: "assistant after an ignored event", before: []map[string]any{system("dev_intent"), assistant}, detail: notInit,
+			ignored: map[string]int{"system/dev_intent": 1}},
+		{name: "no init", before: []map[string]any{system("dev_intent")}, noInit: true,
+			ignored: map[string]int{"system/dev_intent": 1}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, fakeConfig{BeforeInit: c.before, NoInit: c.noInit, NoResult: c.noInit, Script: oneRound(finishRound)})
+			res, err := h.startOK().Round(context.Background(), executor.Input{})
+			terminal := "executor_round_ended"
+			if c.detail != "" || c.noInit {
+				terminal = "executor_round_failed"
+				e := wantError(t, err, "executor/protocol")
+				if c.detail != "" && e.Detail != c.detail {
+					t.Fatalf("detail: got %q, want %q", e.Detail, c.detail)
+				}
+			} else if err != nil || res.Claim != "done" {
+				t.Fatalf("got claim %q and error %v, want claim %q and no error", res.Claim, err, "done")
+			}
+			events := h.eventsNamed(terminal)
+			if len(events) != 1 {
+				t.Fatalf("got events %v, want one %s", h.events, terminal)
+			}
+			got, ok := events[0]["ignored_events"]
+			if c.ignored == nil {
+				if ok {
+					t.Fatalf("ignored_events: got %v, want none", got)
+				}
+			} else if !reflect.DeepEqual(got, c.ignored) {
+				t.Fatalf("ignored_events: got %v, want %v", got, c.ignored)
+			}
+		})
+	}
+}
+
 func TestLivenessFailure(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, fakeConfig{SkipHook: true, Script: oneRound(conformance.RoundScript{
