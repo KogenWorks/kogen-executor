@@ -152,12 +152,12 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 			addInterruptCause(event, ctx)
 		}
 		rr.addModels(event)
-		rr.addResult(event)
+		usage := rr.addResult(event)
 		rr.addRateLimit(event)
 		rr.addProfile(event)
 		rr.addPersistence(event)
 		s.emit(event)
-		return executor.RoundResult{}, err
+		return executor.RoundResult{Usage: usage}, err
 	}
 	return res, nil
 }

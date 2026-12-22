@@ -49,7 +49,8 @@ to cache creation independently. Its `input` is the sum of fresh input, cache
 reads and cache creation only when all three are reported. A creation-only
 report is partial; no reported counts means unknown. An explicit zero remains
 zero. Successful and failed terminal events include these counts when they
-include usage. Cost remains the harness estimate, not a bill.
+include usage. Cost remains the harness estimate, not a bill. With Claude Code,
+a failed round returns the usage it reported together with its error.
 
 ### Claude Code round artifact persistence
 

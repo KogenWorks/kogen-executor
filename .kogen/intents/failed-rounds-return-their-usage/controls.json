@@ -1,0 +1,90 @@
+{
+ "correct": {
+  "files": {
+   "executor/claudecode/session.go": {
+    "patch": "--- a/executor/claudecode/session.go\n+++ b/executor/claudecode/session.go\n@@ -74,7 +74,8 @@\n }\n \n // Round runs one Claude Code invocation: round 1 starts the session with --session-id, later\n-// rounds --resume it with Kogen's feedback. The result is a claim only.\n+// rounds --resume it with Kogen's feedback. The result is a claim only. A failed round returns the\n+// usage it reported together with its error, and nothing else.\n func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundResult, error) {\n \ts.mu.Lock()\n \tdefer s.mu.Unlock()\n@@ -152,12 +153,12 @@\n \t\t\taddInterruptCause(event, ctx)\n \t\t}\n \t\trr.addModels(event)\n-\t\trr.addResult(event)\n+\t\tusage := rr.addResult(event)\n \t\trr.addRateLimit(event)\n \t\trr.addProfile(event)\n \t\trr.addPersistence(event)\n \t\ts.emit(event)\n-\t\treturn executor.RoundResult{}, err\n+\t\treturn executor.RoundResult{Usage: usage}, err\n \t}\n \treturn res, nil\n }\n"
+   },
+   "executor/claudecode/stream.go": {
+    "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -895,11 +895,11 @@\n // addResult adds what the round's result line reported to a failed round's event: usage (as on\n // executor_round_ended), num_turns, subtype and terminal_reason. A round whose stream never\n // reached a result line, and a field the result did not report, add nothing. The session's cost\n-// baseline is not advanced.\n-func (r *roundRun) addResult(event map[string]any) {\n+// baseline is not advanced. It returns the usage it added, or the zero Usage when it added none.\n+func (r *roundRun) addResult(event map[string]any) (u executor.Usage) {\n \tres := r.result\n \tif res == nil {\n-\t\treturn\n+\t\treturn u\n \t}\n \taddModelUsage(event, res)\n \tr.s.addModelRoundUsage(event, res, false)\n@@ -907,7 +907,7 @@\n \t_, hasUsage := res[\"usage\"].(map[string]any)\n \t_, hasCost := res[\"total_cost_usd\"].(json.Number)\n \tif hasUsage || hasCost {\n-\t\tu, _, _ := r.s.usageOf(res, r.model)\n+\t\tu, _, _ = r.s.usageOf(res, r.model)\n \t\tevent[\"usage\"] = usageEvent(u)\n \t}\n \tif n := countPtr(res[\"num_turns\"]); n != nil {\n@@ -918,6 +918,7 @@\n \t\t\tevent[k] = v\n \t\t}\n \t}\n+\treturn u\n }\n \n // addModelUsage observes the result breakdown without changing aggregate accounting.\n"
+   },
+   "docs/executor-contract.md": {
+    "patch": "--- a/docs/executor-contract.md\n+++ b/docs/executor-contract.md\n@@ -51,6 +51,10 @@\n zero. Successful and failed terminal events include these counts when they\n include usage. Cost remains the harness estimate, not a bill.\n \n+A failed round returns the usage it reported together with its error. The other\n+fields of its `RoundResult` stay empty for Claude Code; a round that reported no\n+usage returns an empty `RoundResult`.\n+\n ### Claude Code round artifact persistence\n \n Each round independently limits redacted payload persisted to `round-N.jsonl` and\n"
+   },
+   "executor/claudecode/failed_round_usage_test.go": {
+    "patch": "--- a/executor/claudecode/failed_round_usage_test.go\n+++ b/executor/claudecode/failed_round_usage_test.go\n@@ -171,3 +171,64 @@\n \tcheck(\"0.80\", false, nil)\n \tcheck(\"0.95\", false, 0.15)\n }\n+\n+// TestFailedRoundReturnsUsage checks what Round returns with the error of a failed round.\n+func TestFailedRoundReturnsUsage(t *testing.T) {\n+\tconst full = `{\"input\":35,\"cached\":20,\"cache_write\":5,\"output\":7,\"reasoning\":null,\"state\":\"complete\",\"source\":\"harness\",\"cost_usd\":0.25,\"model\":\"claude-sonnet-5-5\"}`\n+\tconst empty = `{\"input\":null,\"cached\":null,\"cache_write\":null,\"output\":null,\"reasoning\":null,\"state\":\"\",\"source\":\"\"}`\n+\tfailed := map[string]any{\"is_error\": true, \"terminal_reason\": \"api_error\", \"total_cost_usd\": 0.25, \"usage\": errorUsage}\n+\tfor _, tc := range []struct {\n+\t\tname      string\n+\t\tcfg       fakeConfig\n+\t\terr, want string\n+\t}{\n+\t\t{\"error result\", fakeConfig{Result: failed}, \"executor/failed\", full},\n+\t\t{\"usage limit\", fakeConfig{AssistantError: \"rate_limit\", Result: failed}, \"executor/usage_limit\", full},\n+\t\t{\"partial usage\", fakeConfig{Result: map[string]any{\"is_error\": true, \"terminal_reason\": \"api_error\", \"total_cost_usd\": nil, \"usage\": map[string]any{\"output_tokens\": 7}}}, \"executor/failed\",\n+\t\t\t`{\"input\":null,\"cached\":null,\"cache_write\":null,\"output\":7,\"reasoning\":null,\"state\":\"partial\",\"source\":\"harness\",\"model\":\"claude-sonnet-5-5\"}`},\n+\t\t{\"no usage reported\", fakeConfig{Result: map[string]any{\"is_error\": true, \"terminal_reason\": \"api_error\", \"total_cost_usd\": nil, \"usage\": nil}}, \"executor/failed\", empty},\n+\t\t{\"no result line\", fakeConfig{NoResult: true}, \"executor/protocol\", empty},\n+\t} {\n+\t\tt.Run(tc.name, func(t *testing.T) {\n+\t\t\ttc.cfg.Script = oneRound(finishRound)\n+\t\t\tres, err := newHarness(t, tc.cfg).startOK().Round(context.Background(), executor.Input{})\n+\t\t\twantError(t, err, tc.err)\n+\t\t\tif got := jsonOf(res.Usage); got != tc.want {\n+\t\t\t\tt.Errorf(\"usage: got %s, want %s\", got, tc.want)\n+\t\t\t}\n+\t\t\tif res.Ending != \"\" || res.Claim != \"\" || res.Structured != nil || res.Blocker != nil || res.Handle != (executor.Handle{}) {\n+\t\t\t\tt.Errorf(\"got %+v, want only the usage\", res)\n+\t\t\t}\n+\t\t})\n+\t}\n+}\n+\n+func TestRepeatedFailedRoundReturnsLastRunsUsage(t *testing.T) {\n+\tfastBackoff(t)\n+\th := newHarness(t, fakeConfig{Script: oneRound(finishRound), AssistantError: \"overloaded\", TotalCosts: []float64{0.1, 0.2, 0.25}, Result: map[string]any{\"is_error\": true, \"terminal_reason\": \"api_error\", \"usage\": errorUsage}})\n+\tres, err := h.startOK().Round(context.Background(), executor.Input{})\n+\twantError(t, err, \"executor/provider_unavailable\")\n+\tif got := len(h.eventsNamed(\"executor_round_retry\")); got != 2 {\n+\t\tt.Fatalf(\"retries: got %d, want 2\", got)\n+\t}\n+\twant := `{\"input\":35,\"cached\":20,\"cache_write\":5,\"output\":7,\"reasoning\":null,\"state\":\"complete\",\"source\":\"harness\",\"cost_usd\":0.25,\"model\":\"claude-sonnet-5-5\"}`\n+\tif got := jsonOf(res.Usage); got != want {\n+\t\tt.Fatalf(\"usage: got %s, want %s\", got, want)\n+\t}\n+}\n+\n+func TestFailedLaterRoundReturnsItsOwnCost(t *testing.T) {\n+\th := newHarness(t, fakeConfig{Script: oneRound(finishRound), TotalCosts: []float64{0.1, 0.25}, ResultOn: []int{2}, Result: map[string]any{\"is_error\": true, \"terminal_reason\": \"api_error\"}})\n+\ts := h.startOK()\n+\tif _, err := s.Round(context.Background(), executor.Input{}); err != nil {\n+\t\tt.Fatal(err)\n+\t}\n+\tres, err := s.Round(context.Background(), executor.Input{Feedback: \"continue\"})\n+\twantError(t, err, \"executor/failed\")\n+\tif res.Usage.CostUSD == nil || *res.Usage.CostUSD != 0.15 {\n+\t\tt.Fatalf(\"cost: got %s, want 0.15\", jsonOf(res.Usage))\n+\t}\n+\tif got := s.(*session).prevCost; got != 0.1 {\n+\t\tt.Fatalf(\"cost baseline after a failed round: got %v, want 0.1\", got)\n+\t}\n+}\n"
+   }
+  }
+ },
+ "wrong": [
+  {
+   "name": "a failed round also returns the session handle",
+   "scenario": "An error result returns its usage and delivers nothing else",
+   "step": "And failed-rounds-return-their-usage: the returned ending, claim, structured submission, blocker and handle are empty",
+   "files": {
+    "executor/claudecode/session.go": {
+     "patch": "--- a/executor/claudecode/session.go\n+++ b/executor/claudecode/session.go\n@@ -158,7 +158,7 @@\n \t\trr.addProfile(event)\n \t\trr.addPersistence(event)\n \t\ts.emit(event)\n-\t\treturn executor.RoundResult{Usage: usage}, err\n+\t\treturn executor.RoundResult{Usage: usage, Handle: s.Handle()}, err\n \t}\n \treturn res, nil\n }\n"
+    }
+   }
+  },
+  {
+   "name": "a usage-limit failure returns no usage",
+   "scenario": "A usage-limit failure returns the same usage",
+   "step": "And failed-rounds-return-their-usage: the returned usage is:",
+   "files": {
+    "executor/claudecode/session.go": {
+     "patch": "--- a/executor/claudecode/session.go\n+++ b/executor/claudecode/session.go\n@@ -158,6 +158,9 @@\n \t\trr.addProfile(event)\n \t\trr.addPersistence(event)\n \t\ts.emit(event)\n+\t\tif reason == executor.ReasonUsageLimit {\n+\t\t\treturn executor.RoundResult{}, err\n+\t\t}\n \t\treturn executor.RoundResult{Usage: usage}, err\n \t}\n \treturn res, nil\n"
+    }
+   }
+  },
+  {
+   "name": "unreported input is returned as zero",
+   "scenario": "Counts that the result did not report stay unreported in the returned usage",
+   "step": "And failed-rounds-return-their-usage: the returned usage is:",
+   "files": {
+    "executor/claudecode/session.go": {
+     "patch": "--- a/executor/claudecode/session.go\n+++ b/executor/claudecode/session.go\n@@ -158,6 +158,9 @@\n \t\trr.addProfile(event)\n \t\trr.addPersistence(event)\n \t\ts.emit(event)\n+\t\tif usage.State == executor.UsagePartial && usage.Input == nil {\n+\t\t\tusage.Input = new(int)\n+\t\t}\n \t\treturn executor.RoundResult{Usage: usage}, err\n \t}\n \treturn res, nil\n"
+    }
+   }
+  },
+  {
+   "name": "a later failed round returns the session's cumulative cost",
+   "scenario": "A failed second round returns the cost of that round only",
+   "step": "And failed-rounds-return-their-usage: the returned usage is:",
+   "files": {
+    "executor/claudecode/session.go": {
+     "patch": "--- a/executor/claudecode/session.go\n+++ b/executor/claudecode/session.go\n@@ -158,6 +158,10 @@\n \t\trr.addProfile(event)\n \t\trr.addPersistence(event)\n \t\ts.emit(event)\n+\t\tif usage.CostUSD != nil {\n+\t\t\ttotal := s.prevCost + *usage.CostUSD\n+\t\t\tusage.CostUSD = &total\n+\t\t}\n \t\treturn executor.RoundResult{Usage: usage}, err\n \t}\n \treturn res, nil\n"
+    }
+   }
+  },
+  {
+   "name": "a repeated round returns the usage of its first run",
+   "scenario": "A round that was run again returns the usage of its last run only",
+   "step": "And failed-rounds-return-their-usage: the returned usage is:",
+   "files": {
+    "executor/claudecode/session.go": {
+     "patch": "--- a/executor/claudecode/session.go\n+++ b/executor/claudecode/session.go\n@@ -113,6 +113,7 @@\n \t}\n \ts.emit(map[string]any{\"event\": \"executor_round_started\", \"role\": s.role, \"round\": n, \"session_id\": s.sessionID, \"resume\": n > 1})\n \trr := &roundRun{s: s, n: n, deadlineRemaining: remaining, started: time.Now()}\n+\tfirst := rr\n \tres, err := s.runRound(ctx, n, prompt, rr)\n \t// A Cloudflare challenge or a provider overload is transient: run the same round again (a\n \t// later round resumes the session) after a bounded backoff, unless tool calls were left\n@@ -158,6 +159,9 @@\n \t\trr.addProfile(event)\n \t\trr.addPersistence(event)\n \t\ts.emit(event)\n+\t\tif first != rr {\n+\t\t\tusage = first.addResult(map[string]any{})\n+\t\t}\n \t\treturn executor.RoundResult{Usage: usage}, err\n \t}\n \treturn res, nil\n"
+    }
+   }
+  },
+  {
+   "name": "a round without reported usage returns an unknown usage",
+   "scenario": "An error result that reports no usage still returns an empty result",
+   "step": "And failed-rounds-return-their-usage: the executor_round_failed event has no usage and the returned result is empty",
+   "files": {
+    "executor/claudecode/session.go": {
+     "patch": "--- a/executor/claudecode/session.go\n+++ b/executor/claudecode/session.go\n@@ -158,6 +158,9 @@\n \t\trr.addProfile(event)\n \t\trr.addPersistence(event)\n \t\ts.emit(event)\n+\t\tif rr.result != nil {\n+\t\t\tusage, _, _ = s.usageOf(rr.result, rr.model)\n+\t\t}\n \t\treturn executor.RoundResult{Usage: usage}, err\n \t}\n \treturn res, nil\n"
+    }
+   }
+  },
+  {
+   "name": "the contract says a failed round returns no usage",
+   "scenario": "The executor contract documents the returned usage",
+   "step": "Then failed-rounds-return-their-usage: the section \"Round usage\" of the executor contract says \"a failed round returns the usage it reported together with its error\"",
+   "files": {
+    "docs/executor-contract.md": {
+     "patch": "--- a/docs/executor-contract.md\n+++ b/docs/executor-contract.md\n@@ -51,9 +51,7 @@\n zero. Successful and failed terminal events include these counts when they\n include usage. Cost remains the harness estimate, not a bill.\n \n-A failed round returns the usage it reported together with its error. The other\n-fields of its `RoundResult` stay empty for Claude Code; a round that reported no\n-usage returns an empty `RoundResult`.\n+A failed round returns its error with an empty `RoundResult`.\n \n ### Claude Code round artifact persistence\n \n"
+    }
+   }
+  }
+ ]
+}

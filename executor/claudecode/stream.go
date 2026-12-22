@@ -895,11 +895,11 @@ func (s *session) usageOf(res map[string]any, model string) (u executor.Usage, c
 // addResult adds what the round's result line reported to a failed round's event: usage (as on
 // executor_round_ended), num_turns, subtype and terminal_reason. A round whose stream never
 // reached a result line, and a field the result did not report, add nothing. The session's cost
-// baseline is not advanced.
-func (r *roundRun) addResult(event map[string]any) {
+// baseline is not advanced. It returns the usage it added, empty if it added none.
+func (r *roundRun) addResult(event map[string]any) (usage executor.Usage) {
 	res := r.result
 	if res == nil {
-		return
+		return usage
 	}
 	addModelUsage(event, res)
 	r.s.addModelRoundUsage(event, res, false)
@@ -907,8 +907,8 @@ func (r *roundRun) addResult(event map[string]any) {
 	_, hasUsage := res["usage"].(map[string]any)
 	_, hasCost := res["total_cost_usd"].(json.Number)
 	if hasUsage || hasCost {
-		u, _, _ := r.s.usageOf(res, r.model)
-		event["usage"] = usageEvent(u)
+		usage, _, _ = r.s.usageOf(res, r.model)
+		event["usage"] = usageEvent(usage)
 	}
 	if n := countPtr(res["num_turns"]); n != nil {
 		event["num_turns"] = *n
@@ -918,6 +918,7 @@ func (r *roundRun) addResult(event map[string]any) {
 			event[k] = v
 		}
 	}
+	return usage
 }
 
 // addModelUsage observes the result breakdown without changing aggregate accounting.
