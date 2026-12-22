@@ -1,0 +1,87 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/stream.go": {
+        "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -60,6 +60,7 @@ type roundRun struct {\n \tresult      map[string]any // the result event, once seen\n \n \tauthFailed             bool // an assistant event carried error authentication_failed\n+\torgRefused             bool // an assistant event carried error oauth_org_not_allowed\n \toverloaded             bool\n \trateLimited            bool\n \trateLimitCount         int\n@@ -195,6 +196,9 @@ func (r *roundRun) lineReceived(b, received []byte) error {\n \t\tif e, _ := ev[\"error\"].(string); e == \"authentication_failed\" {\n \t\t\tr.authFailed = true\n \t\t}\n+\t\tif e, _ := ev[\"error\"].(string); e == \"oauth_org_not_allowed\" {\n+\t\t\tr.orgRefused = true\n+\t\t}\n \t\tif e, _ := ev[\"error\"].(string); e == \"overloaded\" {\n \t\t\tr.overloaded = true\n \t\t}\n@@ -715,6 +719,9 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro\n \t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"the result has no boolean is_error flag\")\n \t}\n \tterminal, _ := res[\"terminal_reason\"].(string)\n+\tif isErr && r.orgRefused {\n+\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonAuthRefused, \"The organization disabled Claude subscription access for Claude Code (oauth_org_not_allowed). Ask the organization administrator to review access.\")\n+\t}\n \t// A Cloudflare challenge also reads \"Failed to authenticate\", but it blocks the network\n \t// path, not the sign-in: classify it before the auth check.\n \tif isErr && cloudflareBlocked(res) {\n@@ -738,7 +745,7 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro\n \tswitch {\n \tcase subtype == \"error_max_turns\":\n \t\tending = executor.EndNoCall\n-\t\tclaim = \"Claude Code stopped because it reached the turn limit of \" + strconv.Itoa(maxTurns) + \" turns for this round.\"\n+\t\tclaim = \"Claude Code reported a turn limit for this round.\"\n \tcase subtype == \"success\" && !isErr:\n \t\tif exit != 0 && !killed {\n \t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonFailed, \"Claude Code \"+r.processEnd(exit)+\" after a success result\"+stderrTail(stderrPath, s.a.redact))\n"
+      },
+      "executor/claudecode/adapter_test.go": {
+        "patch": "--- a/executor/claudecode/adapter_test.go\n+++ b/executor/claudecode/adapter_test.go\n@@ -1057,7 +1057,7 @@ func TestMaxTurnsIsNoCallClaim(t *testing.T) {\n \tif err != nil {\n \t\tt.Fatal(err)\n \t}\n-\tif res.Ending != executor.EndNoCall || !strings.Contains(res.Claim, \"turn limit of 150\") || strings.Contains(res.Claim, \"ignored\") {\n+\tif res.Ending != executor.EndNoCall || res.Claim != \"Claude Code reported a turn limit for this round.\" {\n \t\tt.Fatalf(\"result %+v\", res)\n \t}\n }\n"
+      },
+      "docs/executor-contract.md": {
+        "patch": "--- a/docs/executor-contract.md\n+++ b/docs/executor-contract.md\n@@ -38,6 +38,8 @@\n or `quota exceeded`. Its detail is `rate limit (status rejected)`. A `rejected`\n status with no reset or a reset further away, no rate-limit event with a status,\n or that usage-limit wording stays `executor/usage_limit` and is not rerun.\n+An error result after an assistant event with `oauth_org_not_allowed` (refused\n+organization) is `executor/auth_refused` and is not run again.\n \n ## Round usage\n \n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "oauth_org_not_allowed not recognized",
+      "scenario": "Refused organization fails with auth_refused for shape, build and review",
+      "step": "Then refused-organization-ends-the-round: every round fails as \"executor/auth_refused\"",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -719,9 +719,6 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro\n \t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"the result has no boolean is_error flag\")\n \t}\n \tterminal, _ := res[\"terminal_reason\"].(string)\n-\tif isErr && r.orgRefused {\n-\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonAuthRefused, \"The organization disabled Claude subscription access for Claude Code (oauth_org_not_allowed). Ask the organization administrator to review access.\")\n-\t}\n \t// A Cloudflare challenge also reads \"Failed to authenticate\", but it blocks the network\n \t// path, not the sign-in: classify it before the auth check.\n \tif isErr && cloudflareBlocked(res) {\n"
+        }
+      }
+    },
+    {
+      "name": "refused organization detail includes result text",
+      "scenario": "Refused organization fails with auth_refused for shape, build and review",
+      "step": "And refused-organization-ends-the-round: the detail of every error and executor_round_failed event is:",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -720,7 +720,8 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro\n \t}\n \tterminal, _ := res[\"terminal_reason\"].(string)\n \tif isErr && r.orgRefused {\n-\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonAuthRefused, \"The organization disabled Claude subscription access for Claude Code (oauth_org_not_allowed). Ask the organization administrator to review access.\")\n+\t\ttext, _ := res[\"result\"].(string)\n+\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonAuthRefused, \"The organization disabled Claude subscription access for Claude Code (oauth_org_not_allowed). Ask the organization administrator to review access. \"+text)\n \t}\n \t// A Cloudflare challenge also reads \"Failed to authenticate\", but it blocks the network\n \t// path, not the sign-in: classify it before the auth check.\n"
+        }
+      }
+    },
+    {
+      "name": "refused organization checked after provider trouble",
+      "scenario": "Refused organization with status 503 is not retried",
+      "step": "Then refused-organization-ends-the-round: the round fails as \"executor/auth_refused\"",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -719,9 +719,6 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro\n \t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"the result has no boolean is_error flag\")\n \t}\n \tterminal, _ := res[\"terminal_reason\"].(string)\n-\tif isErr && r.orgRefused {\n-\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonAuthRefused, \"The organization disabled Claude subscription access for Claude Code (oauth_org_not_allowed). Ask the organization administrator to review access.\")\n-\t}\n \t// A Cloudflare challenge also reads \"Failed to authenticate\", but it blocks the network\n \t// path, not the sign-in: classify it before the auth check.\n \tif isErr && cloudflareBlocked(res) {\n@@ -837,6 +834,9 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro\n \t\t\tif diagnostic != \"\" {\n \t\t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProviderUnavailable, \"Claude Code provider unavailable: \"+diagnostic)\n \t\t\t}\n+\t\t\tif r.orgRefused {\n+\t\t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonAuthRefused, \"The organization disabled Claude subscription access for Claude Code (oauth_org_not_allowed). Ask the organization administrator to review access.\")\n+\t\t\t}\n \t\t}\n \t\t// The result text can be ordinary task output: only the agent program's own API error,\n \t\t// which opens the text, is added.\n"
+        }
+      }
+    },
+    {
+      "name": "refused organization checked after Cloudflare and sign-in",
+      "scenario": "Refused organization takes precedence over other error-result classifications",
+      "step": "Then refused-organization-ends-the-round: every round fails as \"executor/auth_refused\"",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -719,9 +719,6 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro\n \t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"the result has no boolean is_error flag\")\n \t}\n \tterminal, _ := res[\"terminal_reason\"].(string)\n-\tif isErr && r.orgRefused {\n-\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonAuthRefused, \"The organization disabled Claude subscription access for Claude Code (oauth_org_not_allowed). Ask the organization administrator to review access.\")\n-\t}\n \t// A Cloudflare challenge also reads \"Failed to authenticate\", but it blocks the network\n \t// path, not the sign-in: classify it before the auth check.\n \tif isErr && cloudflareBlocked(res) {\n@@ -736,6 +733,9 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro\n \t\t}\n \t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonAuthRefused, detail)\n \t}\n+\tif isErr && r.orgRefused {\n+\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonAuthRefused, \"The organization disabled Claude subscription access for Claude Code (oauth_org_not_allowed). Ask the organization administrator to review access.\")\n+\t}\n \n \tvar ending executor.Ending\n \tvar claim string\n"
+        }
+      }
+    },
+    {
+      "name": "oauth_org_not_allowed fails a success result",
+      "scenario": "A successful result after oauth_org_not_allowed stays a success",
+      "step": "Then refused-organization-ends-the-round: the round succeeds with ending \"finish\"",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -719,7 +719,7 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro\n \t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, \"the result has no boolean is_error flag\")\n \t}\n \tterminal, _ := res[\"terminal_reason\"].(string)\n-\tif isErr && r.orgRefused {\n+\tif r.orgRefused {\n \t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonAuthRefused, \"The organization disabled Claude subscription access for Claude Code (oauth_org_not_allowed). Ask the organization administrator to review access.\")\n \t}\n \t// A Cloudflare challenge also reads \"Failed to authenticate\", but it blocks the network\n"
+        }
+      }
+    },
+    {
+      "name": "error_max_turns keeps the old 150-turn claim",
+      "scenario": "A turn-limit result ends with no_call and the new claim",
+      "step": "And refused-organization-ends-the-round: the claim is:",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -745,7 +745,7 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro\n \tswitch {\n \tcase subtype == \"error_max_turns\":\n \t\tending = executor.EndNoCall\n-\t\tclaim = \"Claude Code reported a turn limit for this round.\"\n+\t\tclaim = \"Claude Code stopped because it reached the turn limit of \" + strconv.Itoa(maxTurns) + \" turns for this round.\"\n \tcase subtype == \"success\" && !isErr:\n \t\tif exit != 0 && !killed {\n \t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonFailed, \"Claude Code \"+r.processEnd(exit)+\" after a success result\"+stderrTail(stderrPath, s.a.redact))\n"
+        }
+      }
+    },
+    {
+      "name": "status 503 without oauth_org_not_allowed not provider_unavailable",
+      "scenario": "An error result with status 503 and no oauth_org_not_allowed stays provider_unavailable",
+      "step": "Then refused-organization-ends-the-round: the round fails as \"executor/provider_unavailable\"",
+      "files": {
+        "executor/claudecode/stream.go": {
+          "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -829,7 +829,7 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro\n \t\t\t}\n \t\t\tif diagnostic == \"\" {\n \t\t\t\tif status, ok := res[\"api_error_status\"].(json.Number); ok {\n-\t\t\t\t\tif code, err := status.Int64(); err == nil && (code == 408 || code == 429 || (code >= 500 && code <= 599)) {\n+\t\t\t\t\tif code, err := status.Int64(); err == nil && (code == 408 || code == 429) {\n \t\t\t\t\t\tdiagnostic = \"API status \" + strconv.FormatInt(code, 10)\n \t\t\t\t\t}\n \t\t\t\t}\n"
+        }
+      }
+    }
+  ]
+}

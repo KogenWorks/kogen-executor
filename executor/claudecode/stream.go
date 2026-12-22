@@ -60,6 +60,7 @@ type roundRun struct {
 	result      map[string]any // the result event, once seen
 
 	authFailed             bool // an assistant event carried error authentication_failed
+	orgRefused             bool // an assistant event carried error oauth_org_not_allowed
 	overloaded             bool
 	rateLimited            bool
 	rateLimitCount         int
@@ -194,6 +195,9 @@ func (r *roundRun) lineReceived(b, received []byte) error {
 	case "assistant":
 		if e, _ := ev["error"].(string); e == "authentication_failed" {
 			r.authFailed = true
+		}
+		if e, _ := ev["error"].(string); e == "oauth_org_not_allowed" {
+			r.orgRefused = true
 		}
 		if e, _ := ev["error"].(string); e == "overloaded" {
 			r.overloaded = true
@@ -715,6 +719,9 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro
 		return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, "the result has no boolean is_error flag")
 	}
 	terminal, _ := res["terminal_reason"].(string)
+	if isErr && r.orgRefused {
+		return executor.RoundResult{}, executor.Fail(executor.ReasonAuthRefused, "The organization disabled Claude subscription access for Claude Code (oauth_org_not_allowed). Ask the organization administrator to review access.")
+	}
 	// A Cloudflare challenge also reads "Failed to authenticate", but it blocks the network
 	// path, not the sign-in: classify it before the auth check.
 	if isErr && cloudflareBlocked(res) {
@@ -738,7 +745,7 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro
 	switch {
 	case subtype == "error_max_turns":
 		ending = executor.EndNoCall
-		claim = "Claude Code stopped because it reached the turn limit of " + strconv.Itoa(maxTurns) + " turns for this round."
+		claim = "Claude Code reported a turn limit for this round."
 	case subtype == "success" && !isErr:
 		if exit != 0 && !killed {
 			return executor.RoundResult{}, executor.Fail(executor.ReasonFailed, "Claude Code "+r.processEnd(exit)+" after a success result"+stderrTail(stderrPath, s.a.redact))

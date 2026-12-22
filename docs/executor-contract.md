@@ -38,6 +38,9 @@ past), and the result text and errors contain none of `usage limit`, `usage_limi
 or `quota exceeded`. Its detail is `rate limit (status rejected)`. A `rejected`
 status with no reset or a reset further away, no rate-limit event with a status,
 or that usage-limit wording stays `executor/usage_limit` and is not rerun.
+A refused organization (an assistant event with the error `oauth_org_not_allowed` and an
+error result) is `executor/auth_refused`, decided before every other reading of an error
+result, and is not run again.
 
 ## Round usage
 

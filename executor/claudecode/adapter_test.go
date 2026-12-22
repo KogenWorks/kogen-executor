@@ -1057,7 +1057,7 @@ func TestMaxTurnsIsNoCallClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Ending != executor.EndNoCall || !strings.Contains(res.Claim, "turn limit of 150") || strings.Contains(res.Claim, "ignored") {
+	if res.Ending != executor.EndNoCall || res.Claim != "Claude Code reported a turn limit for this round." || strings.Contains(res.Claim, "ignored") {
 		t.Fatalf("result %+v", res)
 	}
 }
