@@ -1,0 +1,82 @@
+{
+ "correct": {
+  "files": {
+   "executor/claudecode/stream.go": {
+    "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -754,11 +754,17 @@\n \t\tif terminal != \"\" {\n \t\t\td += \", terminal reason \" + quoteBound(terminal)\n \t\t}\n+\t\tcause := \"\"\n \t\tif errs, ok := res[\"errors\"].([]any); ok && len(errs) > 0 {\n \t\t\tif first, ok := errs[0].(string); ok {\n-\t\t\t\td += \": \" + bound(first, 200)\n+\t\t\t\tcause = \": \" + bound(first, 200)\n \t\t\t}\n \t\t}\n+\t\t// The result text can be ordinary task output: only an API error is named, on one line.\n+\t\tif text, _ := res[\"result\"].(string); cause == \"\" && strings.HasPrefix(strings.TrimSpace(text), \"API Error:\") {\n+\t\t\tcause = \": \" + bound(strings.Join(strings.Fields(text), \" \"), 200)\n+\t\t}\n+\t\td += cause\n \t\t// Claude Code refuses a prompt over the model's context: a context result, not an\n \t\t// ordinary failure, and never retried or clipped.\n \t\tif isErr && !r.authFailed && !authFailedText(res) && (terminal == \"blocking_limit\" || promptTooLong(res) != \"\") {\n"
+   },
+   "executor/claudecode/error_result_detail_test.go": "package claudecode\n\nimport (\n\t\"context\"\n\t\"strings\"\n\t\"testing\"\n\n\t\"github.com/KogenAI/kogen-executor/executor\"\n)\n\n// TestErrorResultNamesAPIError checks which result text the detail of an error result names.\nfunc TestErrorResultNamesAPIError(t *testing.T) {\n\tconst base = `Claude Code reported an error result: subtype \"success\", terminal reason \"api_error\"`\n\tfor _, tc := range []struct {\n\t\tname, assistant, text string\n\t\terrors                []any\n\t\twant, detail          string\n\t}{\n\t\t{\"API error\", \"\", \"API Error: Connection error.\", nil, \"executor/failed\", base + \": API Error: Connection error.\"},\n\t\t{\"usage limit\", \"rate_limit\", \"API Error: Connection error.\", nil, \"executor/usage_limit\", base + \": API Error: Connection error.\"},\n\t\t{\"leading white space\", \"\", \"\\n  API Error: Connection error.\", nil, \"executor/failed\", base + \": API Error: Connection error.\"},\n\t\t{\"two lines\", \"\", \"API Error: 499\\n  try later\", nil, \"executor/failed\", base + \": API Error: 499 try later\"},\n\t\t{\"long text\", \"\", \"API Error: \" + strings.Repeat(\"x\", 1000), nil, \"executor/failed\", base + \": API Error: \" + strings.Repeat(\"x\", 189) + \"...\"},\n\t\t{\"ordinary text\", \"\", \"the tests still fail\", nil, \"executor/failed\", base},\n\t\t{\"later mention\", \"\", \"the tests still fail with API Error: 499\", nil, \"executor/failed\", base},\n\t\t{\"errors entry\", \"\", \"API Error: Connection error.\", []any{\"first cause\"}, \"executor/failed\", base + \": first cause\"},\n\t\t{\"errors entry without text\", \"\", \"API Error: Connection error.\", []any{7}, \"executor/failed\", base + \": API Error: Connection error.\"},\n\t} {\n\t\tt.Run(tc.name, func(t *testing.T) {\n\t\t\th := newHarness(t, fakeConfig{Script: oneRound(finishRound), AssistantError: tc.assistant, Result: map[string]any{\n\t\t\t\t\"is_error\": true, \"subtype\": \"success\", \"terminal_reason\": \"api_error\", \"result\": tc.text, \"errors\": tc.errors,\n\t\t\t}})\n\t\t\ts := h.startOK()\n\t\t\t_, err := s.Round(context.Background(), executor.Input{})\n\t\t\tif e := wantError(t, err, tc.want); e.Detail != tc.detail {\n\t\t\t\tt.Errorf(\"got detail %q, want %q\", e.Detail, tc.detail)\n\t\t\t}\n\t\t\tif got := failedEvent(t, h)[\"detail\"]; got != tc.detail {\n\t\t\t\tt.Errorf(\"got event detail %q, want %q\", got, tc.detail)\n\t\t\t}\n\t\t})\n\t}\n}\n"
+  }
+ },
+ "wrong": [
+  {
+   "name": "names the API error only for executor/failed",
+   "scenario": "A usage limit without a rate-limit event names the API error",
+   "step": "And error-result-names-the-api-error: the detail of the error and of the executor_round_failed event is:",
+   "files": {
+    "executor/claudecode/stream.go": {
+     "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -761,7 +761,7 @@\n \t\t\t}\n \t\t}\n \t\t// The result text can be ordinary task output: only an API error is named, on one line.\n-\t\tif text, _ := res[\"result\"].(string); cause == \"\" && strings.HasPrefix(strings.TrimSpace(text), \"API Error:\") {\n+\t\tif text, _ := res[\"result\"].(string); cause == \"\" && !r.rateLimited && strings.HasPrefix(strings.TrimSpace(text), \"API Error:\") {\n \t\t\tcause = \": \" + bound(strings.Join(strings.Fields(text), \" \"), 200)\n \t\t}\n \t\td += cause\n"
+    }
+   }
+  },
+  {
+   "name": "does not remove leading white space before looking for the API error",
+   "scenario": "White space before the API error is removed",
+   "step": "Then error-result-names-the-api-error: the detail of the error and of the executor_round_failed event is:",
+   "files": {
+    "executor/claudecode/stream.go": {
+     "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -761,7 +761,7 @@\n \t\t\t}\n \t\t}\n \t\t// The result text can be ordinary task output: only an API error is named, on one line.\n-\t\tif text, _ := res[\"result\"].(string); cause == \"\" && strings.HasPrefix(strings.TrimSpace(text), \"API Error:\") {\n+\t\tif text, _ := res[\"result\"].(string); cause == \"\" && strings.HasPrefix(text, \"API Error:\") {\n \t\t\tcause = \": \" + bound(strings.Join(strings.Fields(text), \" \"), 200)\n \t\t}\n \t\td += cause\n"
+    }
+   }
+  },
+  {
+   "name": "keeps the line break of the text",
+   "scenario": "An API error of two lines becomes one line",
+   "step": "Then error-result-names-the-api-error: the detail ends with \": API Error: 499 try later\"",
+   "files": {
+    "executor/claudecode/stream.go": {
+     "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -762,7 +762,7 @@\n \t\t}\n \t\t// The result text can be ordinary task output: only an API error is named, on one line.\n \t\tif text, _ := res[\"result\"].(string); cause == \"\" && strings.HasPrefix(strings.TrimSpace(text), \"API Error:\") {\n-\t\t\tcause = \": \" + bound(strings.Join(strings.Fields(text), \" \"), 200)\n+\t\t\tcause = \": \" + bound(strings.TrimSpace(text), 200)\n \t\t}\n \t\td += cause\n \t\t// Claude Code refuses a prompt over the model's context: a context result, not an\n"
+    }
+   }
+  },
+  {
+   "name": "cuts the text to 300 bytes",
+   "scenario": "A long API error is cut to 200 bytes",
+   "step": "And error-result-names-the-api-error: the detail keeps 200 bytes of the text that starts with \"API Error: \"",
+   "files": {
+    "executor/claudecode/stream.go": {
+     "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -762,7 +762,7 @@\n \t\t}\n \t\t// The result text can be ordinary task output: only an API error is named, on one line.\n \t\tif text, _ := res[\"result\"].(string); cause == \"\" && strings.HasPrefix(strings.TrimSpace(text), \"API Error:\") {\n-\t\t\tcause = \": \" + bound(strings.Join(strings.Fields(text), \" \"), 200)\n+\t\t\tcause = \": \" + bound(strings.Join(strings.Fields(text), \" \"), 300)\n \t\t}\n \t\td += cause\n \t\t// Claude Code refuses a prompt over the model's context: a context result, not an\n"
+    }
+   }
+  },
+  {
+   "name": "adds any result text",
+   "scenario": "Ordinary result text stays out of the detail",
+   "step": "And error-result-names-the-api-error: the detail does not contain \"the tests still fail\"",
+   "files": {
+    "executor/claudecode/stream.go": {
+     "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -761,7 +761,7 @@\n \t\t\t}\n \t\t}\n \t\t// The result text can be ordinary task output: only an API error is named, on one line.\n-\t\tif text, _ := res[\"result\"].(string); cause == \"\" && strings.HasPrefix(strings.TrimSpace(text), \"API Error:\") {\n+\t\tif text, _ := res[\"result\"].(string); cause == \"\" && text != \"\" {\n \t\t\tcause = \": \" + bound(strings.Join(strings.Fields(text), \" \"), 200)\n \t\t}\n \t\td += cause\n"
+    }
+   }
+  },
+  {
+   "name": "adds text that mentions an API error anywhere",
+   "scenario": "Result text that only mentions an API error later stays out of the detail",
+   "step": "Then error-result-names-the-api-error: the detail of the error and of the executor_round_failed event is:",
+   "files": {
+    "executor/claudecode/stream.go": {
+     "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -761,7 +761,7 @@\n \t\t\t}\n \t\t}\n \t\t// The result text can be ordinary task output: only an API error is named, on one line.\n-\t\tif text, _ := res[\"result\"].(string); cause == \"\" && strings.HasPrefix(strings.TrimSpace(text), \"API Error:\") {\n+\t\tif text, _ := res[\"result\"].(string); cause == \"\" && strings.Contains(text, \"API Error:\") {\n \t\t\tcause = \": \" + bound(strings.Join(strings.Fields(text), \" \"), 200)\n \t\t}\n \t\td += cause\n"
+    }
+   }
+  },
+  {
+   "name": "adds the API error after an entry of the errors list",
+   "scenario": "A detail that names an entry of the errors list does not change",
+   "step": "Then error-result-names-the-api-error: the detail ends with \": first cause\"",
+   "files": {
+    "executor/claudecode/stream.go": {
+     "patch": "--- a/executor/claudecode/stream.go\n+++ b/executor/claudecode/stream.go\n@@ -761,8 +761,8 @@\n \t\t\t}\n \t\t}\n \t\t// The result text can be ordinary task output: only an API error is named, on one line.\n-\t\tif text, _ := res[\"result\"].(string); cause == \"\" && strings.HasPrefix(strings.TrimSpace(text), \"API Error:\") {\n-\t\t\tcause = \": \" + bound(strings.Join(strings.Fields(text), \" \"), 200)\n+\t\tif text, _ := res[\"result\"].(string); strings.HasPrefix(strings.TrimSpace(text), \"API Error:\") {\n+\t\t\tcause += \": \" + bound(strings.Join(strings.Fields(text), \" \"), 200)\n \t\t}\n \t\td += cause\n \t\t// Claude Code refuses a prompt over the model's context: a context result, not an\n"
+    }
+   }
+  }
+ ]
+}

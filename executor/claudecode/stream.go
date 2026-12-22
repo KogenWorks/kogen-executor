@@ -754,9 +754,11 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro
 		if terminal != "" {
 			d += ", terminal reason " + quoteBound(terminal)
 		}
+		namedError := false
 		if errs, ok := res["errors"].([]any); ok && len(errs) > 0 {
 			if first, ok := errs[0].(string); ok {
 				d += ": " + bound(first, 200)
+				namedError = true
 			}
 		}
 		// Claude Code refuses a prompt over the model's context: a context result, not an
@@ -806,6 +808,11 @@ func (r *roundRun) finish(exit int, killed bool, stderrPath string) (executor.Ro
 			if diagnostic != "" {
 				return executor.RoundResult{}, executor.Fail(executor.ReasonProviderUnavailable, "Claude Code provider unavailable: "+diagnostic)
 			}
+		}
+		// The result text can be ordinary task output: only the agent program's own API error,
+		// which opens the text, is added.
+		if text, _ := res["result"].(string); !namedError && strings.HasPrefix(strings.TrimSpace(text), "API Error:") {
+			d += ": " + bound(strings.Join(strings.Fields(text), " "), 200)
 		}
 		return executor.RoundResult{}, executor.Fail(reason, d)
 	}
