@@ -259,9 +259,14 @@ func (a *adapter) run(ctx context.Context, bin string, env []string, token strin
 	return out, nil
 }
 
-// runChild runs the child and returns its output, the wording of how it ended (empty on
-// success), its redacted, trimmed stderr bounded to 300 bytes and the caller's context error.
+// runChild is runChildIn in the caller's working directory and without standard input.
 func (a *adapter) runChild(ctx context.Context, bin string, env []string, token string, args ...string) ([]byte, string, string, error) {
+	return a.runChildIn(ctx, "", nil, bin, env, token, args...)
+}
+
+// runChildIn runs the child in dir with stdin and returns its output, the wording of how it ended (empty on
+// success), its redacted, trimmed stderr bounded to 300 bytes and the caller's context error.
+func (a *adapter) runChildIn(ctx context.Context, dir string, stdin io.Reader, bin string, env []string, token string, args ...string) ([]byte, string, string, error) {
 	if env == nil {
 		env = a.childEnv("", "")
 	}
@@ -272,7 +277,7 @@ func (a *adapter) runChild(ctx context.Context, bin string, env []string, token 
 		desc.refresh()
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
-	cmd.Env = env
+	cmd.Env, cmd.Dir, cmd.Stdin = env, dir, stdin
 	var buf, errBuf limitedBuffer
 	cmd.Stdout, cmd.Stderr = &buf, &errBuf
 	cmd.WaitDelay = 2 * time.Second
@@ -456,16 +461,9 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink
 	if dirInCheckout {
 		pol.ArtifactDir = realDir
 	}
-	policyPath := filepath.Join(dir, "hook-policy.json")
-	settingsPath := filepath.Join(dir, "claude-settings.json")
-	if err := writePrivate(policyPath, mustJSON(pol)); err != nil {
-		return nil, executor.Fail(executor.ReasonFailed, "cannot write the hook policy: "+err.Error())
-	}
-	if err := writePrivate(pol.Log, nil); err != nil {
-		return nil, executor.Fail(executor.ReasonFailed, "cannot create the hook log: "+err.Error())
-	}
-	if err := writePrivate(settingsPath, mustJSON(hookSettings(a.opts.HookCommand, policyPath))); err != nil {
-		return nil, executor.Fail(executor.ReasonFailed, "cannot write the hook settings: "+err.Error())
+	settingsPath, err := a.writeHookFiles(dir, pol)
+	if err != nil {
+		return nil, err
 	}
 
 	s := &session{
@@ -662,6 +660,23 @@ func unreadableStatusDetail(redacted string) string {
 		return head + " (empty); " + kogenLogin
 	}
 	return head + ": " + strconv.Quote(bound(excerpt, 200))
+}
+
+// writeHookFiles writes into dir the hook policy, the empty hook log the policy names and the
+// --settings file that runs the hooks with that policy. It returns the settings path.
+func (a *adapter) writeHookFiles(dir string, pol policy) (string, error) {
+	policyPath := filepath.Join(dir, "hook-policy.json")
+	settingsPath := filepath.Join(dir, "claude-settings.json")
+	if err := writePrivate(policyPath, mustJSON(pol)); err != nil {
+		return "", executor.Fail(executor.ReasonFailed, "cannot write the hook policy: "+err.Error())
+	}
+	if err := writePrivate(pol.Log, nil); err != nil {
+		return "", executor.Fail(executor.ReasonFailed, "cannot create the hook log: "+err.Error())
+	}
+	if err := writePrivate(settingsPath, mustJSON(hookSettings(a.opts.HookCommand, policyPath))); err != nil {
+		return "", executor.Fail(executor.ReasonFailed, "cannot write the hook settings: "+err.Error())
+	}
+	return settingsPath, nil
 }
 
 // hookSettings is the --settings JSON: a blocking PreToolUse guard on the file-writing tools

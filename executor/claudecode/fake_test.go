@@ -29,6 +29,9 @@ func TestMain(m *testing.M) {
 	if os.Getenv("KOGEN_TEST_HOOK") == "1" {
 		os.Exit(RunHook(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	if cfg := os.Getenv(fakeCandidateEnv); cfg != "" {
+		os.Exit(fakeCandidate(cfg, os.Args[1:]))
+	}
 	if cfg := os.Getenv("KOGEN_FAKE_CLAUDE"); cfg != "" {
 		os.Exit(fakeClaude(cfg, os.Args[1:]))
 	}
