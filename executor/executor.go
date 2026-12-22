@@ -67,7 +67,7 @@ type Capabilities struct {
 	Usage        string   `json:"usage"`
 	Prevention   []string `json:"prevention"`
 	Blocker      bool     `json:"blocker"` // builder-reported protected-contract blocker
-	Images       bool     `json:"images"`  // Kogen-custodied image input
+	Images       bool     `json:"images"`  // Kogen-custodied image input; for an external executor, the agent tool can open an image file under the working directory and the model receives it
 	// MaxRounds is the default round cap Kogen applies (0: unlimited).
 	MaxRounds int `json:"max_rounds"`
 }

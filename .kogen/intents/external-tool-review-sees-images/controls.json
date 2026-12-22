@@ -1,0 +1,72 @@
+{
+  "correct": {
+    "files": {
+      "executor/executor.go": {
+        "patch": "--- a/executor/executor.go\n+++ b/executor/executor.go\n@@ -67,7 +67,10 @@ type Capabilities struct {\n \tUsage        string   `json:\"usage\"`\n \tPrevention   []string `json:\"prevention\"`\n \tBlocker      bool     `json:\"blocker\"` // builder-reported protected-contract blocker\n-\tImages       bool     `json:\"images\"`  // Kogen-custodied image input\n+\t// Images reports whether the model can receive images: Kogen-custodied image input\n+\t// for a native provider, or for an external executor that the agent tool can open an\n+\t// image file under the working directory and the model receives it.\n+\tImages bool `json:\"images\"`\n \t// MaxRounds is the default round cap Kogen applies (0: unlimited).\n \tMaxRounds int `json:\"max_rounds\"`\n }\n"
+      },
+      "executor/antigravity/antigravity.go": {
+        "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -36,9 +36,9 @@ func (adapter) Describe() executor.Descriptor {\n \troles := []string{executor.RoleShape, executor.RoleBuild, executor.RoleReview}\n \tcaps := make(map[string]executor.RoleCapabilities)\n \tfor _, role := range roles {\n-\t\tcaps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Continuation: true, Blocker: role == executor.RoleBuild, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}\n+\t\tcaps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Continuation: true, Blocker: role == executor.RoleBuild, Images: true, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}\n \t}\n-\treturn executor.Descriptor{Name: executor.Antigravity, Contract: executor.Contract, Version: version, Capabilities: executor.Capabilities{Roles: roles, Continuation: true, Blocker: true, Resume: executor.ResumeNone, Usage: executor.UsageHarness}, RoleCapabilities: caps}\n+\treturn executor.Descriptor{Name: executor.Antigravity, Contract: executor.Contract, Version: version, Capabilities: executor.Capabilities{Roles: roles, Continuation: true, Blocker: true, Images: true, Resume: executor.ResumeNone, Usage: executor.UsageHarness}, RoleCapabilities: caps}\n }\n func (a adapter) Start(ctx context.Context, task executor.Task, emit executor.Sink) (executor.Session, error) {\n \td := a.Describe()\n"
+      },
+      "executor/antigravity/describe_test.go": "package antigravity\n\nimport (\n\t\"testing\"\n\n\t\"github.com/KogenAI/kogen-executor/executor\"\n)\n\nfunc TestDescribeImages(t *testing.T) {\n\td := New().Describe()\n\tif !d.Capabilities.Images {\n\t\tt.Fatalf(\"Capabilities.Images got false, want true\")\n\t}\n\tfor _, role := range []string{executor.RoleShape, executor.RoleBuild, executor.RoleReview} {\n\t\trc, ok := d.RoleCapabilities[role]\n\t\tif !ok || !rc.Images {\n\t\t\tt.Fatalf(\"RoleCapabilities[%s].Images got %v (ok=%v), want true\", role, rc.Images, ok)\n\t\t}\n\t}\n\trc, ok := d.For(executor.RoleReview)\n\tif !ok || !rc.Images {\n\t\tt.Fatalf(\"For(executor.RoleReview).Images got %v (ok=%v), want true\", rc.Images, ok)\n\t}\n}\n",
+      "executor/live/images_live_test.go": "package live\n\nimport (\n\t\"context\"\n\t\"encoding/json\"\n\t\"image\"\n\t\"image/color\"\n\t\"image/png\"\n\t\"math/rand/v2\"\n\t\"os\"\n\t\"path/filepath\"\n\t\"strings\"\n\t\"testing\"\n\t\"time\"\n\n\t\"github.com/KogenAI/kogen-executor/executor\"\n)\n\nconst imagesSchema = `{\"type\":\"object\",\"properties\":{\"colors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"colors\"],\"additionalProperties\":false}`\n\nfunc TestLiveImages(t *testing.T) {\n\tenabled := strings.Split(os.Getenv(enableEnv), \",\")\n\ton := false\n\tfor _, e := range enabled {\n\t\ton = on || strings.TrimSpace(e) == executor.Antigravity\n\t}\n\tif !on {\n\t\tt.Skipf(\"set %s=%s to run the real %s image check\", enableEnv, executor.Antigravity, executor.Antigravity)\n\t}\n\thome, err := os.UserHomeDir()\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\troot, err := filepath.EvalSymlinks(t.TempDir())\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\toutside, err := filepath.EvalSymlinks(t.TempDir())\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\ttype band struct {\n\t\tname string\n\t\tc    color.RGBA\n\t}\n\tbands := []band{\n\t\t{name: \"red\", c: color.RGBA{R: 220, G: 20, B: 20, A: 255}},\n\t\t{name: \"green\", c: color.RGBA{R: 20, G: 180, B: 20, A: 255}},\n\t\t{name: \"blue\", c: color.RGBA{R: 20, G: 60, B: 220, A: 255}},\n\t\t{name: \"yellow\", c: color.RGBA{R: 240, G: 220, B: 20, A: 255}},\n\t\t{name: \"purple\", c: color.RGBA{R: 150, G: 30, B: 190, A: 255}},\n\t}\n\trand.Shuffle(len(bands), func(i, j int) { bands[i], bands[j] = bands[j], bands[i] })\n\tconst w, bandH = 200, 40\n\timg := image.NewRGBA(image.Rect(0, 0, w, bandH*len(bands)))\n\twant := make([]string, len(bands))\n\tfor i, b := range bands {\n\t\twant[i] = b.name\n\t\tfor y := i * bandH; y < (i+1)*bandH; y++ {\n\t\t\tfor x := 0; x < w; x++ {\n\t\t\t\timg.SetRGBA(x, y, b.c)\n\t\t\t}\n\t\t}\n\t}\n\tpicPath := filepath.Join(root, \"picture.png\")\n\tf, err := os.Create(picPath)\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif err := png.Encode(f, img); err != nil {\n\t\t_ = f.Close()\n\t\tt.Fatal(err)\n\t}\n\tif err := f.Close(); err != nil {\n\t\tt.Fatal(err)\n\t}\n\n\ta := agents[executor.Antigravity]\n\tctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)\n\tdefer cancel()\n\ttask := executor.Task{\n\t\tRole: executor.RoleReview, Root: root, Home: home, Dir: filepath.Join(outside, \"run\"),\n\t\tModel: a.model, Effort: a.effort, RunID: \"live-images\", MaxRounds: 1,\n\t\tSchema:   json.RawMessage(imagesSchema),\n\t\tBrief:    executor.Brief{Stable: \"Open picture.png in the working directory and submit the five colour band names from top to bottom (choose from: red, green, blue, yellow, purple).\"},\n\t\tDeadline: time.Now().Add(9 * time.Minute),\n\t}\n\ts, err := a.new(home).Start(ctx, task, func(map[string]any) {})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tdefer s.Close()\n\tres, err := s.Round(ctx, executor.Input{})\n\tif err != nil {\n\t\tt.Fatalf(\"round: %v\", err)\n\t}\n\tvar got struct {\n\t\tColors []string `json:\"colors\"`\n\t}\n\tif err := json.Unmarshal(res.Structured, &got); err != nil {\n\t\tt.Fatalf(\"invalid structured submission %s: %v\", res.Structured, err)\n\t}\n\tif len(got.Colors) != len(want) {\n\t\tt.Fatalf(\"got %v, want %v\", got.Colors, want)\n\t}\n\tfor i := range want {\n\t\tif strings.ToLower(strings.TrimSpace(got.Colors[i])) != want[i] {\n\t\t\tt.Fatalf(\"got %v, want %v\", got.Colors, want)\n\t\t}\n\t}\n}\n"
+    }
+  },
+  "wrong": [
+    {
+      "name": "antigravity summary Capabilities leaves Images false",
+      "scenario": "Antigravity descriptor reports Images true for all served roles",
+      "step": "Then external-tool-review-sees-images: Antigravity Capabilities has Images true",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -38,7 +38,7 @@ func (adapter) Describe() executor.Descriptor {\n \tfor _, role := range roles {\n \t\tcaps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Continuation: true, Blocker: role == executor.RoleBuild, Images: true, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}\n \t}\n-\treturn executor.Descriptor{Name: executor.Antigravity, Contract: executor.Contract, Version: version, Capabilities: executor.Capabilities{Roles: roles, Continuation: true, Blocker: true, Images: true, Resume: executor.ResumeNone, Usage: executor.UsageHarness}, RoleCapabilities: caps}\n+\treturn executor.Descriptor{Name: executor.Antigravity, Contract: executor.Contract, Version: version, Capabilities: executor.Capabilities{Roles: roles, Continuation: true, Blocker: true, Resume: executor.ResumeNone, Usage: executor.UsageHarness}, RoleCapabilities: caps}\n }\n func (a adapter) Start(ctx context.Context, task executor.Task, emit executor.Sink) (executor.Session, error) {\n \td := a.Describe()\n"
+        }
+      }
+    },
+    {
+      "name": "antigravity review role leaves Images false",
+      "scenario": "Antigravity descriptor reports Images true for all served roles",
+      "step": "And external-tool-review-sees-images: Antigravity RoleCapabilities has Images true for shape, build and review",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -36,7 +36,7 @@ func (adapter) Describe() executor.Descriptor {\n \troles := []string{executor.RoleShape, executor.RoleBuild, executor.RoleReview}\n \tcaps := make(map[string]executor.RoleCapabilities)\n \tfor _, role := range roles {\n-\t\tcaps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Continuation: true, Blocker: role == executor.RoleBuild, Images: true, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}\n+\t\tcaps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Continuation: true, Blocker: role == executor.RoleBuild, Images: role != executor.RoleReview, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}\n \t}\n \treturn executor.Descriptor{Name: executor.Antigravity, Contract: executor.Contract, Version: version, Capabilities: executor.Capabilities{Roles: roles, Continuation: true, Blocker: true, Images: true, Resume: executor.ResumeNone, Usage: executor.UsageHarness}, RoleCapabilities: caps}\n }\n"
+        }
+      }
+    },
+    {
+      "name": "antigravity shape role leaves Images false",
+      "scenario": "Antigravity descriptor reports Images true for all served roles",
+      "step": "And external-tool-review-sees-images: Antigravity RoleCapabilities has Images true for shape, build and review",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -36,7 +36,7 @@ func (adapter) Describe() executor.Descriptor {\n \troles := []string{executor.RoleShape, executor.RoleBuild, executor.RoleReview}\n \tcaps := make(map[string]executor.RoleCapabilities)\n \tfor _, role := range roles {\n-\t\tcaps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Continuation: true, Blocker: role == executor.RoleBuild, Images: true, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}\n+\t\tcaps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Continuation: true, Blocker: role == executor.RoleBuild, Images: role != executor.RoleShape, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}\n \t}\n \treturn executor.Descriptor{Name: executor.Antigravity, Contract: executor.Contract, Version: version, Capabilities: executor.Capabilities{Roles: roles, Continuation: true, Blocker: true, Images: true, Resume: executor.ResumeNone, Usage: executor.UsageHarness}, RoleCapabilities: caps}\n }\n"
+        }
+      }
+    },
+    {
+      "name": "claudecode review role reports Images true",
+      "scenario": "Claude Code descriptor keeps Images false for review",
+      "step": "Then external-tool-review-sees-images: Claude Code descriptor lookup for review returns Images false",
+      "files": {
+        "executor/claudecode/claudecode.go": {
+          "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -140,7 +140,7 @@ func roleCapabilities() map[string]executor.RoleCapabilities {\n \t}\n \treview := executor.RoleCapabilities{\n \t\tResume: executor.ResumeNone, Continuation: true, Usage: executor.UsageHarness,\n-\t\tPrevention: []string{executor.PreventPreToolWrite}, Structured: true, MaxRounds: 0,\n+\t\tPrevention: []string{executor.PreventPreToolWrite}, Images: true, Structured: true, MaxRounds: 0,\n \t\tLimitations: append(append([]string{}, common...)),\n \t}\n \tbuild := executor.RoleCapabilities{\n"
+        }
+      }
+    },
+    {
+      "name": "live image test missing",
+      "scenario": "Live package vets cleanly and skips the new image case without the enable switch",
+      "step": "And external-tool-review-sees-images: go test passes and skips a new live case beyond the existing nine subtests",
+      "files": {
+        "executor/live/images_live_test.go": "package live\n"
+      }
+    },
+    {
+      "name": "live image test not gated by enable switch",
+      "scenario": "Live package vets cleanly and skips the new image case without the enable switch",
+      "step": "And external-tool-review-sees-images: go test passes and skips a new live case beyond the existing nine subtests",
+      "files": {
+        "executor/live/images_live_test.go": "package live\n\nimport \"testing\"\n\nfunc TestLiveImages(t *testing.T) {}\n"
+      }
+    }
+  ]
+}

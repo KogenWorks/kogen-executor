@@ -36,9 +36,9 @@ func (adapter) Describe() executor.Descriptor {
 	roles := []string{executor.RoleShape, executor.RoleBuild, executor.RoleReview}
 	caps := make(map[string]executor.RoleCapabilities)
 	for _, role := range roles {
-		caps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Continuation: true, Blocker: role == executor.RoleBuild, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}
+		caps[role] = executor.RoleCapabilities{Resume: executor.ResumeNone, Continuation: true, Blocker: role == executor.RoleBuild, Images: true, Usage: executor.UsageHarness, Structured: role != executor.RoleBuild}
 	}
-	return executor.Descriptor{Name: executor.Antigravity, Contract: executor.Contract, Version: version, Capabilities: executor.Capabilities{Roles: roles, Continuation: true, Blocker: true, Resume: executor.ResumeNone, Usage: executor.UsageHarness}, RoleCapabilities: caps}
+	return executor.Descriptor{Name: executor.Antigravity, Contract: executor.Contract, Version: version, Capabilities: executor.Capabilities{Roles: roles, Continuation: true, Blocker: true, Images: true, Resume: executor.ResumeNone, Usage: executor.UsageHarness}, RoleCapabilities: caps}
 }
 func (a adapter) Start(ctx context.Context, task executor.Task, emit executor.Sink) (executor.Session, error) {
 	d := a.Describe()

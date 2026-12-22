@@ -383,7 +383,7 @@ if [ "$1" = "--version" ]; then echo "1.0.0-fake"; exit 0; fi
 echo '{"event":"init","init":{"permission_mode":"always-proceed"}}'
 echo '{"event":"step_update","step_update":{"step_id":"s1","step_type":"tool","state":"ACTIVE","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"wait-forever"}}}}'
 echo '{"event":"step_update","step_update":{"step_id":"s1","step_type":"tool","state":"ACTIVE","tool_name":"run_command"}}'
-exec sleep 30
+exec /bin/sleep 30
 `
 	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0755); err != nil {
 		t.Fatal(err)

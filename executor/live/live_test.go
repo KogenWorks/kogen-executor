@@ -2,7 +2,13 @@ package live
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -151,5 +157,102 @@ func TestLive(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+const imageSchema = `{"type":"object","properties":{"color":{"type":"string"}},"required":["color"],"additionalProperties":false}`
+
+func isLiveEnabled(enabled []string, name string) bool {
+	for _, e := range enabled {
+		if strings.TrimSpace(e) == name {
+			return true
+		}
+	}
+	return false
+}
+
+func writeSolidPNG(t *testing.T, path string, c color.RGBA) {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 128, 128))
+	draw.Draw(img, img.Bounds(), &image.Uniform{C: c}, image.Point{}, draw.Src)
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(f, img); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLiveImages(t *testing.T) {
+	enabled := strings.Split(os.Getenv(enableEnv), ",")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	palette := []struct {
+		name  string
+		color color.RGBA
+	}{
+		{name: "red", color: color.RGBA{R: 255, G: 0, B: 0, A: 255}},
+		{name: "green", color: color.RGBA{R: 0, G: 200, B: 0, A: 255}},
+		{name: "blue", color: color.RGBA{R: 0, G: 0, B: 255, A: 255}},
+		{name: "yellow", color: color.RGBA{R: 255, G: 255, B: 0, A: 255}},
+	}
+	for _, name := range []string{executor.Antigravity, "antigravity-claude"} {
+		a := agents[name]
+		t.Run(name, func(t *testing.T) {
+			if !isLiveEnabled(enabled, name) {
+				t.Skipf("set %s=%s to run the real %s", enableEnv, name, name)
+			}
+			n, err := rand.Int(rand.Reader, big.NewInt(int64(len(palette))))
+			if err != nil {
+				t.Fatal(err)
+			}
+			choice := palette[n.Int64()]
+
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			outside, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			git(t, root, "init", "-q")
+			writeSolidPNG(t, filepath.Join(root, "picture.png"), choice.color)
+			git(t, root, "add", ".")
+			git(t, root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "Start")
+
+			prompt := "Open picture.png using your file reading tool and inspect the image. Submit the structured result with color set to the single dominant color name visible in the picture."
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			task := executor.Task{
+				Role: executor.RoleReview, Root: root, Home: home, Dir: filepath.Join(outside, "run"),
+				Model: a.model, Effort: a.effort, RunID: "live-images", MaxRounds: 1,
+				Schema: json.RawMessage(imageSchema), Brief: executor.Brief{Stable: prompt},
+				Deadline: time.Now().Add(9 * time.Minute),
+			}
+			s, err := a.new(home).Start(ctx, task, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			res, err := s.Round(ctx, executor.Input{})
+			if err != nil {
+				t.Fatalf("round: %v", err)
+			}
+			var got struct{ Color string }
+			if err := json.Unmarshal(res.Structured, &got); err != nil {
+				t.Fatalf("invalid structured answer %s: %v", res.Structured, err)
+			}
+			if !strings.Contains(strings.ToLower(got.Color), choice.name) {
+				t.Fatalf("got answer %s (color %q), want %q", res.Structured, got.Color, choice.name)
+			}
+		})
 	}
 }
