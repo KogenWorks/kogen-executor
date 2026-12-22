@@ -23,8 +23,8 @@ import (
 	"github.com/KogenAI/kogen-loop/sys"
 )
 
-// Version is the one Claude Code version Kogen runs. Kogen's binary carries it as the only
-// version source: a newer Kogen release pins a newly tested version, nothing selects another.
+// Version is the compiled Claude Code version: a newer Kogen release pins a newly tested one.
+// Start and Describe run another only when ActiveFile adopts a newer one (active.go).
 const Version = "2.1.318"
 
 // SeamEnv is the test-only download origin (http://127.0.0.1:<port> or http://localhost:<port>).
@@ -157,10 +157,10 @@ func UnsupportedMessage(goos, goarch string) string {
 // Root is <home>/.kogen/claude-code, the folder Kogen owns for its Claude Code.
 func Root(home string) string { return filepath.Join(home, ".kogen", "claude-code") }
 
-// RuntimeDir is the folder of the pinned version.
+// RuntimeDir is the folder of the compiled version.
 func RuntimeDir(home string) string { return filepath.Join(Root(home), Version) }
 
-// RuntimePath is the one executable Kogen runs.
+// RuntimePath is the executable of the compiled version.
 func RuntimePath(home string) string { return filepath.Join(RuntimeDir(home), "claude") }
 
 // ConfigDir is Kogen's own Claude Code configuration directory.
@@ -168,10 +168,7 @@ func ConfigDir(home string) string { return filepath.Join(Root(home), "config") 
 
 // Pinned reports whether the answer of `claude --version` has the pinned version as its first
 // whitespace-separated field.
-func Pinned(answer string) bool {
-	f := strings.Fields(answer)
-	return len(f) > 0 && f[0] == Version
-}
+func Pinned(answer string) bool { return FirstField(answer) == Version }
 
 // NotPinnedMessage says that the runtime at path reports another version.
 func NotPinnedMessage(path, answer string) string {
@@ -224,14 +221,26 @@ func ownershipProblem(path string, info os.FileInfo) (string, error) {
 	return ownerModeProblem(uint32(os.Geteuid()), st.Uid, info.Mode()), nil
 }
 
-// inspectRuntime, the resolved file's info when present, distinguishes an absent entry from one that requires user intervention. A
-// present runtime is the one definition shared by install and use: a regular, executable,
-// non-empty file of the pinned size (unless the test origin is set), owned by the current user
-// with its version folder and the managed root, none of them writable by group or others.
+// inspectRuntime is inspectExecutable of the compiled version, which also has the pinned size
+// (unless the test origin is set).
 func (a *adapter) inspectRuntime() (os.FileInfo, bool, error) {
+	var size int64
+	if _, seam := os.LookupEnv(SeamEnv); !seam {
+		if want, ok := pinFor(a.goos, a.goarch); ok {
+			size = want.size
+		}
+	}
+	return a.inspectExecutable(RuntimeDir(a.opts.Home), size)
+}
+
+// inspectExecutable, the resolved file's info when present, distinguishes an absent entry from
+// one that requires user intervention. A present runtime is the one definition shared by install
+// and use: a regular, executable, non-empty file of the given size (0: any size), owned by the
+// current user with its version folder dir and the managed root, none of them writable by group
+// or others.
+func (a *adapter) inspectExecutable(dir string, size int64) (os.FileInfo, bool, error) {
 	home := a.opts.Home
-	p := RuntimePath(home)
-	dir := RuntimeDir(home)
+	p := filepath.Join(dir, "claude")
 	remedy := "; remove " + dir + " and run again"
 	info, err := os.Lstat(p)
 	if errors.Is(err, os.ErrNotExist) {
@@ -263,10 +272,8 @@ func (a *adapter) inspectRuntime() (os.FileInfo, bool, error) {
 	if kind != "" {
 		return nil, false, unavailable("Kogen's Claude Code at " + p + " is " + kind + remedy)
 	}
-	if _, seam := os.LookupEnv(SeamEnv); !seam {
-		if want, ok := pinFor(a.goos, a.goarch); ok && info.Size() != want.size {
-			return nil, false, unavailable(fmt.Sprintf("Kogen's Claude Code at %s is %d bytes, expected %d%s", p, info.Size(), want.size, remedy))
-		}
+	if size != 0 && info.Size() != size {
+		return nil, false, unavailable(fmt.Sprintf("Kogen's Claude Code at %s is %d bytes, expected %d%s", p, info.Size(), size, remedy))
 	}
 	for _, c := range []struct {
 		what, path string
@@ -287,9 +294,21 @@ func (a *adapter) inspectRuntime() (os.FileInfo, bool, error) {
 	return info, true, nil
 }
 
-// ensureRuntime makes the pinned runtime and Kogen's configuration directory exist before the
-// first child of a role start, installing the runtime when it is not there.
+// ensureRuntime makes the pinned runtime and Kogen's configuration directory exist, installing
+// the runtime when it is not there.
 func (a *adapter) ensureRuntime(ctx context.Context) error {
+	if err := a.ensureDirs(); err != nil {
+		return err
+	}
+	if _, present, err := a.inspectRuntime(); err != nil || present {
+		return err
+	}
+	return a.install(ctx)
+}
+
+// ensureDirs refuses an unsupported platform or a missing home and makes Kogen's root and
+// configuration directory exist, private to the user.
+func (a *adapter) ensureDirs() error {
 	if _, ok := pinFor(a.goos, a.goarch); !ok {
 		return unavailable(UnsupportedMessage(a.goos, a.goarch))
 	}
@@ -314,10 +333,7 @@ func (a *adapter) ensureRuntime(ctx context.Context) error {
 			return unavailable("cannot secure " + dir + ": " + err.Error())
 		}
 	}
-	if _, present, err := a.inspectRuntime(); err != nil || present {
-		return err
-	}
-	return a.install(ctx)
+	return nil
 }
 
 // install downloads, verifies and installs the pinned runtime under the install lock.
@@ -654,7 +670,7 @@ func (a *adapter) stderr() io.Writer {
 	return os.Stderr
 }
 
-// Probe runs a no-model-call subcommand (--version, auth status --json) of the managed runtime
+// Probe runs a no-model-call subcommand (--version, auth status --json) of the compiled version
 // with the child environment, installing nothing.
 func Probe(ctx context.Context, home string, args ...string) ([]byte, error) {
 	a := New(Options{Home: home}).(*adapter)

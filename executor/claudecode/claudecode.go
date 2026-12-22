@@ -1,5 +1,5 @@
 // Package claudecode is the Claude Code executor adapter (docs/executor-contract.md): it runs
-// Kogen's own pinned Claude Code (runtime.go) headless, on a subscription token Kogen saved, as
+// Kogen's own Claude Code, pinned (runtime.go) or adopted (active.go), headless, on a subscription token Kogen saved, as
 // Kogen's Build role. Every round is a claim: Kogen keeps the protected baseline, verification,
 // review and the commit. The adapter is the only place that knows Claude Code's argv, event
 // stream and hook protocol.
@@ -98,11 +98,18 @@ type adapter struct {
 // Describe reports the executor's capabilities and exact version. It never fails: an
 // unreadable version is "claude-code unknown".
 func (a *adapter) Describe() executor.Descriptor {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	v := "unknown"
-	if out, err := a.claudeVersion(ctx); err == nil {
-		v = out
+	const timeout = 15 * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	_, v, adopted := a.adoptedRuntime(ctx)
+	cancel()
+	if !adopted {
+		// Its own time: an adopted executable that did not answer must not use up this one.
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		v = "unknown"
+		if out, err := a.claudeVersion(ctx); err == nil {
+			v = out
+		}
 	}
 	return executor.Descriptor{
 		Name:             executor.ClaudeCode,
@@ -150,8 +157,8 @@ func roleCapabilities() map[string]executor.RoleCapabilities {
 	return map[string]executor.RoleCapabilities{executor.RoleShape: shape, executor.RoleBuild: build, executor.RoleReview: review}
 }
 
-// binary is the one executable Kogen runs, never resolved on PATH, accepted only when it passes
-// the checks of inspectRuntime.
+// binary is the executable of the compiled version, never resolved on PATH, accepted only when
+// it passes the checks of inspectRuntime.
 func (a *adapter) binary() (string, error) {
 	p, _, err := a.verifiedBinary()
 	return p, err
@@ -195,13 +202,18 @@ func (a *adapter) childEnv(home, token string) []string {
 	return childEnv(a.opts.Env, home, token, ConfigDir(a.opts.Home))
 }
 
-// claudeVersion is the answer of the currently managed executable. It is remembered only with
-// the identity of the file that gave it, so a replaced executable is asked again.
+// claudeVersion is the answer of the compiled version's executable.
 func (a *adapter) claudeVersion(ctx context.Context) (string, error) {
 	bin, id, err := a.verifiedBinary()
 	if err != nil {
 		return "", err
 	}
+	return a.versionOf(ctx, bin, id)
+}
+
+// versionOf is the --version answer of the checked executable bin. It is remembered only with
+// the identity of the file that gave it, so a replaced executable is asked again.
+func (a *adapter) versionOf(ctx context.Context, bin string, id fileIdentity) (string, error) {
 	a.versionMu.Lock()
 	defer a.versionMu.Unlock()
 	if a.versionKnown && a.versionID == id {
@@ -384,19 +396,19 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink
 	if ctx.Err() != nil {
 		return nil, classify(ctx)
 	}
-	if err := a.ensureRuntime(ctx); err != nil {
+	if err := a.ensureDirs(); err != nil {
 		return nil, err
 	}
-	bin, err := a.binary()
-	if err != nil {
-		return nil, err
+	// The session keeps this executable for all its rounds.
+	bin, version, adopted := a.adoptedRuntime(ctx)
+	if ctx.Err() != nil {
+		return nil, classify(ctx)
 	}
-	version, err := a.claudeVersion(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !Pinned(version) {
-		return nil, unavailable(NotPinnedMessage(bin, version) + "; remove " + RuntimeDir(a.opts.Home) + " to reinstall it")
+	if !adopted {
+		var err error
+		if bin, version, err = a.pinnedRuntime(ctx); err != nil {
+			return nil, err
+		}
 	}
 	env := a.childEnv(t.Home, a.opts.Token)
 	if t.Role == executor.RoleShape {
@@ -484,6 +496,9 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink
 			"api_provider": auth.APIProvider, "subscription_type": auth.SubscriptionType,
 		},
 	}
+	if adopted {
+		started["claude_code_source"] = SourceUpdated
+	}
 	if count > 0 {
 		started["protected_dropped_count"] = count
 		started["protected_dropped"] = dropped
@@ -499,6 +514,24 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink
 	}
 	emit(started)
 	return s, nil
+}
+
+// pinnedRuntime is the compiled version's executable and its --version answer, installing it
+// when it is missing.
+func (a *adapter) pinnedRuntime(ctx context.Context) (bin, version string, err error) {
+	if err := a.ensureRuntime(ctx); err != nil {
+		return "", "", err
+	}
+	if bin, err = a.binary(); err != nil {
+		return "", "", err
+	}
+	if version, err = a.claudeVersion(ctx); err != nil {
+		return "", "", err
+	}
+	if !Pinned(version) {
+		return "", "", unavailable(NotPinnedMessage(bin, version) + "; remove " + RuntimeDir(a.opts.Home) + " to reinstall it")
+	}
+	return bin, version, nil
 }
 
 // artifactDirForeignOwner and artifactDirChmodFail are test-only seams. Production leaves them unset.

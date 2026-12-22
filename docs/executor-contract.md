@@ -16,6 +16,25 @@ The Claude Code child environment, for every role and for the `--version` and `a
 
 Kogen's flags and runtime configuration directory determine model and route even without `--model`. Variables that choose no provider, model, repository or behaviour pass through unchanged: `PATH`, `HTTPS_PROXY`, `NO_PROXY`, `AWS_REGION`, `SSL_CERT_FILE`, `LANG`, `GIT_TERMINAL_PROMPT`, `GIT_SSH_COMMAND` and an inherited `GIT_OPTIONAL_LOCKS`. The child receives exactly one runtime `CLAUDE_CONFIG_DIR`, the supplied `HOME` and each managed value: `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `DISABLE_UPDATES=1`; a stored token travels on file descriptor 3 (`CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR=3`). A Shape child gets exactly one `GIT_OPTIONAL_LOCKS=0`.
 
+## Which Claude Code runs
+
+Each Kogen release compiles in one version (`claudecode.Version`). The file `active` in
+`~/.kogen/claude-code` can adopt a newer one: its content, without surrounding white space,
+counts only when it is three numbers joined by dots, each of 1 to 6 digits, and is newer than
+the compiled version, compared as numbers.
+
+`Start` and `Describe` run `~/.kogen/claude-code/<version>/claude` for that version when it is a
+regular, non-empty, executable file, it and its folders are owned by the user and not writable
+by group or others, and the first word of its `--version` answer is that version. The pinned
+size applies only to the compiled version. In every other case they run the compiled version,
+and `Start` installs it when it is missing. Nothing is installed when the adopted version is
+used, and no version is looked up or downloaded.
+
+A session keeps the executable it started with in all its rounds. With the adopted version the
+`executor_started` event has `claude_code_source` set to `updated`; with the compiled version
+the field is absent. `Active` names the version and path without running or fully checking
+them. `Probe`, `SetupToken`, `RuntimePath` and `RuntimeDir` always mean the compiled version.
+
 ## Provider failures
 
 An error result reporting a provider overload, temporary unavailability, a 5xx API status, a lost API connection, a DNS lookup failure, a timeout or broken-pipe code

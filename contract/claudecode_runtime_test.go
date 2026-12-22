@@ -42,6 +42,18 @@ func TestPinnedAndMessages(t *testing.T) {
 		"Kogen's Claude Code runtime supports macOS on Apple Silicon and Linux x86-64 only, not windows/amd64")
 }
 
+func TestAdoptedVersionNames(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	eq(t, "claudecode.ActiveFile", claudecode.ActiveFile, "active")
+	eq(t, "claudecode.SourceUpdated", claudecode.SourceUpdated, "updated")
+	eq(t, "claudecode.SourcePinned", claudecode.SourcePinned, "pinned")
+	eq(t, "claudecode.FirstField", claudecode.FirstField("2.1.319 (Claude Code)"), "2.1.319")
+	version, path := claudecode.Active(home)
+	eq(t, "claudecode.Active version without the file", version, claudecode.Version)
+	eq(t, "claudecode.Active path without the file", path, claudecode.RuntimePath(home))
+}
+
 func TestProbeRunsInstalledRuntime(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
