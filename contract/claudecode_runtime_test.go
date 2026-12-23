@@ -72,7 +72,7 @@ func TestUpdate(t *testing.T) {
 	t.Parallel()
 	requireSupported(t)
 	var out bytes.Buffer
-	err := claudecode.Update(context.Background(), claudecode.Options{}, &out)
+	err := claudecode.Update(context.Background(), claudecode.Options{DailyUpdate: true}, &out)
 	wantError(t, "claudecode.Update without a home (kogen cli)", err, "executor", executor.ReasonUnavailable)
 	eq(t, "claudecode.Update output without a check (kogen cli)", out.String(), "")
 }

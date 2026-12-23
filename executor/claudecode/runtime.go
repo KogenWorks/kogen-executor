@@ -367,7 +367,7 @@ func (a *adapter) install(ctx context.Context) error {
 	if _, present, err := a.inspectRuntime(); err != nil || present {
 		return err
 	}
-	return a.installRelease(ctx, base, Version, want, seam)
+	return a.installRelease(ctx, base, Version, want, seam, a.stderr())
 }
 
 // removeLeftovers removes what interrupted installations and file replacements left. The caller
@@ -383,9 +383,9 @@ func (a *adapter) removeLeftovers() error {
 }
 
 // installRelease downloads version from base, verifies it and installs it into its folder. With
-// manifest its size and SHA-256 are those of the manifest at base, otherwise those of want. The
-// caller holds the install lock.
-func (a *adapter) installRelease(ctx context.Context, base, version string, want pin, manifest bool) error {
+// manifest its size and SHA-256 are those of the manifest at base, otherwise those of want. Its
+// progress goes to progress. The caller holds the install lock.
+func (a *adapter) installRelease(ctx context.Context, base, version string, want pin, manifest bool, progress io.Writer) error {
 	root := Root(a.opts.Home)
 	dir := filepath.Dir(versionPath(a.opts.Home, version))
 	partial, err := os.MkdirTemp(root, ".partial-")
@@ -398,7 +398,7 @@ func (a *adapter) installRelease(ctx context.Context, base, version string, want
 			os.RemoveAll(partial)
 		}
 	}()
-	fmt.Fprintf(a.stderr(), "kogen: installing Claude Code %s into %s\n", version, dir)
+	fmt.Fprintf(progress, "kogen: installing Claude Code %s into %s\n", version, dir)
 
 	if manifest {
 		manifestURL := base + "/" + version + "/manifest.json"
@@ -426,7 +426,7 @@ func (a *adapter) installRelease(ctx context.Context, base, version string, want
 		if attempt == downloadAttempts {
 			return unavailable(fmt.Sprintf("%s; %d attempts", err.(*sys.Error).Detail, downloadAttempts))
 		}
-		fmt.Fprintf(a.stderr(), "kogen: download attempt %d failed: %s; retry after pause\n", attempt, err)
+		fmt.Fprintf(progress, "kogen: download attempt %d failed: %s; retry after pause\n", attempt, err)
 		delay := a.downloadRetryDelay
 		if delay == 0 {
 			delay = downloadRetryDelay
@@ -464,7 +464,7 @@ func (a *adapter) installRelease(ctx context.Context, base, version string, want
 		}
 		return unavailable(detail + "; nothing was installed")
 	}
-	fmt.Fprintf(a.stderr(), "kogen: installed Claude Code %s (sha256 %s)\n", version, digest)
+	fmt.Fprintf(progress, "kogen: installed Claude Code %s (sha256 %s)\n", version, digest)
 	return nil
 }
 
@@ -656,6 +656,19 @@ func (a *adapter) fetchManifest(ctx context.Context, version, source, platform s
 		return "", 0, unavailable("cannot download Claude Code " + version + " from " + source + ": no checksum and size for " + platform)
 	}
 	return p.Checksum, p.Size, nil
+}
+
+// tryLockInstall is lockInstall without the wait; ok is false when the lock cannot be taken now.
+func tryLockInstall(path string) (f *os.File, ok bool) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, false
+	}
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		f.Close()
+		return nil, false
+	}
+	return f, true
 }
 
 // lockInstall takes the exclusive lock on path, waiting for another Kogen's installation.

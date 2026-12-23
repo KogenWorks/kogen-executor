@@ -52,7 +52,8 @@ const (
 type Options struct {
 	// Home is the user's home directory: Kogen's Claude Code lives under <Home>/.kogen/claude-code.
 	Home string
-	// Stderr receives installation progress and lock-wait notices (default os.Stderr).
+	// Stderr receives installation progress, lock-wait notices and, with DailyUpdate, the result
+	// of a hook test (default os.Stderr).
 	Stderr io.Writer
 	// HookCommand is the Kogen binary and hidden subcommand that run the hooks, e.g.
 	// [os.Executable(), HookSubcommand]. Required for prevention; Start refuses without it.
@@ -68,6 +69,9 @@ type Options struct {
 	// 24 hours; a positive duration replaces that policy; a non-positive duration makes
 	// Start skip pruning. Open sessions remain protected regardless of this option.
 	TranscriptRetention *time.Duration
+	// DailyUpdate lets Start run the check of Update before it chooses the version, when the
+	// last check is more than 24 hours old (update.go). No problem of that check stops Start.
+	DailyUpdate bool
 }
 
 // New returns the Claude Code executor.
@@ -403,6 +407,9 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink
 	}
 	if err := a.ensureDirs(); err != nil {
 		return nil, err
+	}
+	if a.opts.DailyUpdate {
+		a.checkWhenDue(ctx) // a caller that cancelled meanwhile is seen below
 	}
 	// The session keeps this executable for all its rounds.
 	bin, version, adopted := a.adoptedRuntime(ctx)

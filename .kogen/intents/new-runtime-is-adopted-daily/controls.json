@@ -1,0 +1,90 @@
+{
+ "correct": {
+  "files": {
+   "executor/claudecode/claudecode.go": {
+    "patch": "diff --git a/executor/claudecode/claudecode.go b/executor/claudecode/claudecode.go\nindex 32ed760..7e9efff 100644\n--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -68,6 +68,9 @@ type Options struct {\n \t// 24 hours; a positive duration replaces that policy; a non-positive duration makes\n \t// Start skip pruning. Open sessions remain protected regardless of this option.\n \tTranscriptRetention *time.Duration\n+\t// DailyUpdate makes Start run the check of Update before it chooses the version, when the last\n+\t// check is more than 24 hours old. No problem of the check stops Start.\n+\tDailyUpdate bool\n }\n \n // New returns the Claude Code executor.\n@@ -404,6 +407,9 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink\n \tif err := a.ensureDirs(); err != nil {\n \t\treturn nil, err\n \t}\n+\tif a.opts.DailyUpdate {\n+\t\ta.dailyUpdate(ctx)\n+\t}\n \t// The session keeps this executable for all its rounds.\n \tbin, version, adopted := a.adoptedRuntime(ctx)\n \tif ctx.Err() != nil {\n"
+   },
+   "executor/claudecode/update.go": {
+    "patch": "diff --git a/executor/claudecode/update.go b/executor/claudecode/update.go\nindex 254e5c5..501ab80 100644\n--- a/executor/claudecode/update.go\n+++ b/executor/claudecode/update.go\n@@ -14,6 +14,7 @@ import (\n \t\"slices\"\n \t\"strconv\"\n \t\"strings\"\n+\t\"syscall\"\n \t\"time\"\n \n \t\"github.com/KogenAI/kogen-loop/sys\"\n@@ -31,6 +32,9 @@ const latestTimeout = 60 * time.Second\n // answerShown is how many characters of a malformed answer are quoted.\n const answerShown = 40\n \n+// checkInterval is the age of the last check after which a Start with DailyUpdate runs the next one.\n+const checkInterval = 24 * time.Hour\n+\n // harnessRecord is the content of harnessFile.\n type harnessRecord struct {\n \tCheckedAt  string            `json:\"checked_at\"`\n@@ -70,19 +74,69 @@ func Update(ctx context.Context, opts Options, out io.Writer) error {\n \t\treturn unfinished(err)\n \t}\n \tdefer lock.Close()\n+\tresult, err := a.runCheck(ctx, readHarness(filepath.Join(root, harnessFile)))\n+\tif err != nil {\n+\t\treturn err\n+\t}\n+\tif _, err := fmt.Fprintf(out, \"kogen: %s\\n\", result.line); err != nil {\n+\t\treturn unfinished(err)\n+\t}\n+\treturn nil\n+}\n \n+// dailyUpdate runs the check of Update when it is due and no other process holds the install lock.\n+// It writes a line to Stderr only when the check tested a new version. A problem is only recorded.\n+func (a *adapter) dailyUpdate(ctx context.Context) {\n+\troot := Root(a.opts.Home)\n+\tpath := filepath.Join(root, harnessFile)\n+\tif !readHarness(path).due(time.Now()) {\n+\t\treturn\n+\t}\n+\tlock, err := os.OpenFile(filepath.Join(root, \"install.lock\"), os.O_CREATE|os.O_RDWR, 0o600)\n+\tif err != nil {\n+\t\treturn\n+\t}\n+\tdefer lock.Close()\n+\tif syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {\n+\t\treturn\n+\t}\n+\trecord := readHarness(path)\n+\tif !record.due(time.Now()) {\n+\t\treturn // another process has just ended its check\n+\t}\n+\t// The progress of the installation is not for the user of a Start.\n+\topts := a.opts\n+\topts.Stderr = io.Discard\n+\tquiet := &adapter{opts: opts, goos: a.goos, goarch: a.goarch, killGrace: a.killGrace, streamCap: a.streamCap,\n+\t\tdownloadIdle: a.downloadIdle, downloadHeader: a.downloadHeader, downloadRetryDelay: a.downloadRetryDelay, sync: a.sync}\n+\tif result, err := quiet.runCheck(ctx, record); err == nil && (result.adopted || result.failed != \"\") {\n+\t\tfmt.Fprintf(a.stderr(), \"kogen: %s\\n\", result.line)\n+\t}\n+}\n+\n+// due reports whether the check that r records is missing, more than checkInterval old or in the\n+// future.\n+func (r harnessRecord) due(now time.Time) bool {\n+\tat, err := time.Parse(time.RFC3339, r.CheckedAt)\n+\treturn err != nil || at.After(now) || now.Sub(at) > checkInterval\n+}\n+\n+// runCheck runs one check and records its result. The caller holds the install lock and has read\n+// record under it.\n+func (a *adapter) runCheck(ctx context.Context, record harnessRecord) (checkResult, error) {\n+\tvar none checkResult\n+\troot := Root(a.opts.Home)\n \t// The version in use is the one Start would run.\n \tinUse := Version\n \tif _, answer, adopted := a.adoptedRuntime(ctx); adopted {\n \t\tinUse = FirstField(answer)\n \t}\n \tif ctx.Err() != nil {\n-\t\treturn classify(ctx)\n+\t\treturn none, classify(ctx)\n \t}\n-\trecord := readHarness(filepath.Join(root, harnessFile))\n \tresult, err := a.checkForUpdate(ctx, inUse, record.Failed)\n \tif err != nil && ctx.Err() != nil {\n-\t\treturn classify(ctx) // the check did not end, so there is no result to record\n+\t\treturn none, classify(ctx) // the check did not end, so there is no result to record\n \t}\n \n \tif _, serr := os.Lstat(filepath.Join(root, ActiveFile)); errors.Is(serr, fs.ErrNotExist) {\n@@ -101,27 +155,24 @@ func Update(ctx context.Context, opts Options, out io.Writer) error {\n \t}\n \tif werr := a.replaceFile(harnessFile, mustJSON(record)); werr != nil {\n \t\tif err != nil {\n-\t\t\treturn unfinished(errors.New(errorDetail(err) + \"; \" + errorDetail(werr)))\n+\t\t\treturn none, unfinished(errors.New(errorDetail(err) + \"; \" + errorDetail(werr)))\n \t\t}\n \t\tif result.adopted {\n \t\t\t// A problem leaves no folder of the candidate, so active must not name it either.\n \t\t\tundo := a.replaceFile(ActiveFile, []byte(inUse+\"\\n\"))\n \t\t\tif undo == nil {\n-\t\t\t\tundo = os.RemoveAll(filepath.Dir(versionPath(opts.Home, result.latest)))\n+\t\t\t\tundo = os.RemoveAll(filepath.Dir(versionPath(a.opts.Home, result.latest)))\n \t\t\t}\n \t\t\tif undo != nil {\n \t\t\t\twerr = errors.New(errorDetail(werr) + \"; \" + errorDetail(undo))\n \t\t\t}\n \t\t}\n-\t\treturn unfinished(werr)\n+\t\treturn none, unfinished(werr)\n \t}\n \tif err != nil {\n-\t\treturn unfinished(err)\n+\t\treturn none, unfinished(err)\n \t}\n-\tif _, err := fmt.Fprintf(out, \"kogen: %s\\n\", result.line); err != nil {\n-\t\treturn unfinished(err)\n-\t}\n-\treturn nil\n+\treturn result, nil\n }\n \n // checkForUpdate asks for the latest version and, when it is newer than inUse and not in failed,\n"
+   },
+   "docs/executor-contract.md": {
+    "patch": "diff --git a/docs/executor-contract.md b/docs/executor-contract.md\nindex 94bca32..f844e8b 100644\n--- a/docs/executor-contract.md\n+++ b/docs/executor-contract.md\n@@ -28,7 +28,7 @@ regular, non-empty, executable file, it and its folders are owned by the user an\n by group or others, and the first word of its `--version` answer is that version. The pinned\n size applies only to the compiled version. In every other case they run the compiled version,\n and `Start` installs it when it is missing. Nothing is installed when the adopted version is\n-used, and no version is looked up or downloaded.\n+used. Only the check of the next section looks for another version.\n \n A session keeps the executable it started with in all its rounds. With the adopted version the\n `executor_started` event has `claude_code_source` set to `updated`; with the compiled version\n@@ -37,9 +37,9 @@ them. `Probe`, `SetupToken`, `RuntimePath` and `RuntimeDir` always mean the comp\n \n ## Updating Claude Code\n \n-`claudecode.Update(ctx, options, out)` looks for a newer Claude Code on demand; `Start` makes\n-no check. It waits for `install.lock`, holds it until the check has ended and runs one check,\n-whatever the age of the last one. All files are in `~/.kogen/claude-code`.\n+`claudecode.Update(ctx, options, out)` looks for a newer Claude Code on demand. It\n+waits for `install.lock`, holds it until the check has ended and runs one check, whatever the\n+age of the last one. All files are in `~/.kogen/claude-code`.\n \n The check makes one GET of `/latest` at the download origin (the test origin when\n `KOGEN_CLAUDE_CODE_URL` is set), at most 60 seconds, the body included. The answer, without\n@@ -80,6 +80,16 @@ cancelled caller gets the error of a cancelled start and no result is recorded.\n platform or a missing home gives the refusal of `Start`. The progress of the installation goes\n to `Options.Stderr`.\n \n+With `Options.DailyUpdate`, `Start` runs the same check before it chooses the version, so the\n+session already runs a version that has just passed. It does so only when the check is due:\n+`harness.json` is missing or unreadable, or its `checked_at` is missing, more than 24 hours old\n+or in the future. When another process holds `install.lock`, `Start` skips the check and does not\n+wait. No problem of the check stops `Start`: it is recorded in `last_result` and the version in\n+use stays. Only a cancelled caller ends `Start`. When the check has tested a new version, `Start`\n+writes the line of `Update` that it passed or failed to `Options.Stderr`; otherwise it writes\n+nothing about the check, also no progress of the installation. Without `DailyUpdate`, `Start`\n+makes no check.\n+\n ## Provider failures\n \n An error result reporting a provider overload, temporary unavailability, a 5xx API status, a lost API connection, a DNS lookup failure, a timeout or broken-pipe code\n"
+   }
+  }
+ },
+ "wrong": [
+  {
+   "name": "the version is chosen before the check",
+   "scenario": "A new version that passes runs in the same session",
+   "step": "Then new-runtime-is-adopted-daily: the first session runs \"2.1.319\"",
+   "files": {
+    "executor/claudecode/claudecode.go": {
+     "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -407,11 +407,11 @@\n \tif err := a.ensureDirs(); err != nil {\n \t\treturn nil, err\n \t}\n+\t// The session keeps this executable for all its rounds.\n+\tbin, version, adopted := a.adoptedRuntime(ctx)\n \tif a.opts.DailyUpdate {\n \t\ta.dailyUpdate(ctx)\n \t}\n-\t// The session keeps this executable for all its rounds.\n-\tbin, version, adopted := a.adoptedRuntime(ctx)\n \tif ctx.Err() != nil {\n \t\treturn nil, classify(ctx)\n \t}\n"
+    }
+   }
+  },
+  {
+   "name": "any checked_at in the past is due and one in the future is not",
+   "scenario": "The check runs only when it is due",
+   "step": "Then new-runtime-is-adopted-daily: each first session sent the requests of its row, all of them GET of \"/latest\"",
+   "files": {
+    "executor/claudecode/update.go": {
+     "patch": "--- a/executor/claudecode/update.go\n+++ b/executor/claudecode/update.go\n@@ -118,7 +118,7 @@\n // future.\n func (r harnessRecord) due(now time.Time) bool {\n \tat, err := time.Parse(time.RFC3339, r.CheckedAt)\n-\treturn err != nil || at.After(now) || now.Sub(at) > checkInterval\n+\treturn err != nil || now.Sub(at) >= 0\n }\n \n // runCheck runs one check and records its result. The caller holds the install lock and has read\n"
+    }
+   }
+  },
+  {
+   "name": "the start waits for the lock",
+   "scenario": "A session does not wait for the lock of another process",
+   "step": "Then new-runtime-is-adopted-daily: the session runs \"2.1.318\"",
+   "files": {
+    "executor/claudecode/update.go": {
+     "patch": "--- a/executor/claudecode/update.go\n+++ b/executor/claudecode/update.go\n@@ -97,7 +97,7 @@\n \t\treturn\n \t}\n \tdefer lock.Close()\n-\tif syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {\n+\tif syscall.Flock(int(lock.Fd()), syscall.LOCK_EX) != nil {\n \t\treturn\n \t}\n \trecord := readHarness(path)\n"
+    }
+   }
+  },
+  {
+   "name": "a start without DailyUpdate makes the check",
+   "scenario": "Only a session with DailyUpdate makes the check",
+   "step": "Then new-runtime-is-adopted-daily: the first one sent no request",
+   "files": {
+    "executor/claudecode/claudecode.go": {
+     "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -407,9 +407,7 @@\n \tif err := a.ensureDirs(); err != nil {\n \t\treturn nil, err\n \t}\n-\tif a.opts.DailyUpdate {\n-\t\ta.dailyUpdate(ctx)\n-\t}\n+\ta.dailyUpdate(ctx)\n \t// The session keeps this executable for all its rounds.\n \tbin, version, adopted := a.adoptedRuntime(ctx)\n \tif ctx.Err() != nil {\n"
+    }
+   }
+  },
+  {
+   "name": "a cancelled check counts as a problem and the start goes on",
+   "scenario": "A caller that cancels during the check ends the start",
+   "step": "Then new-runtime-is-adopted-daily: the start ends with the error \"executor/interrupted\"",
+   "files": {
+    "executor/claudecode/claudecode.go": {
+     "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -409,6 +409,7 @@\n \t}\n \tif a.opts.DailyUpdate {\n \t\ta.dailyUpdate(ctx)\n+\t\tctx = context.WithoutCancel(ctx)\n \t}\n \t// The session keeps this executable for all its rounds.\n \tbin, version, adopted := a.adoptedRuntime(ctx)\n"
+    }
+   }
+  },
+  {
+   "name": "Start treats the check like a call of Update: it writes every result and returns every problem",
+   "scenario": "A check without a hook test result is silent and does not stop the session",
+   "step": "Then new-runtime-is-adopted-daily: each session runs \"2.1.318\" and wrote nothing to Stderr",
+   "files": {
+    "executor/claudecode/update.go": {
+     "patch": "--- a/executor/claudecode/update.go\n+++ b/executor/claudecode/update.go\n@@ -86,32 +86,34 @@\n \n // dailyUpdate runs the check of Update when it is due and no other process holds the install lock.\n // It writes a line to Stderr only when the check tested a new version. A problem is only recorded.\n-func (a *adapter) dailyUpdate(ctx context.Context) {\n+func (a *adapter) dailyUpdate(ctx context.Context) error {\n \troot := Root(a.opts.Home)\n \tpath := filepath.Join(root, harnessFile)\n \tif !readHarness(path).due(time.Now()) {\n-\t\treturn\n+\t\treturn nil\n \t}\n \tlock, err := os.OpenFile(filepath.Join(root, \"install.lock\"), os.O_CREATE|os.O_RDWR, 0o600)\n \tif err != nil {\n-\t\treturn\n+\t\treturn unfinished(err)\n \t}\n \tdefer lock.Close()\n \tif syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {\n-\t\treturn\n+\t\treturn nil\n \t}\n \trecord := readHarness(path)\n \tif !record.due(time.Now()) {\n-\t\treturn // another process has just ended its check\n+\t\treturn nil // another process has just ended its check\n \t}\n \t// The progress of the installation is not for the user of a Start.\n \topts := a.opts\n \topts.Stderr = io.Discard\n \tquiet := &adapter{opts: opts, goos: a.goos, goarch: a.goarch, killGrace: a.killGrace, streamCap: a.streamCap,\n \t\tdownloadIdle: a.downloadIdle, downloadHeader: a.downloadHeader, downloadRetryDelay: a.downloadRetryDelay, sync: a.sync}\n-\tif result, err := quiet.runCheck(ctx, record); err == nil && (result.adopted || result.failed != \"\") {\n+\tresult, err := quiet.runCheck(ctx, record)\n+\tif err == nil {\n \t\tfmt.Fprintf(a.stderr(), \"kogen: %s\\n\", result.line)\n \t}\n+\treturn err\n }\n \n // due reports whether the check that r records is missing, more than checkInterval old or in the\n"
+    },
+    "executor/claudecode/claudecode.go": {
+     "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -408,7 +408,9 @@\n \t\treturn nil, err\n \t}\n \tif a.opts.DailyUpdate {\n-\t\ta.dailyUpdate(ctx)\n+\t\tif err := a.dailyUpdate(ctx); err != nil {\n+\t\t\treturn nil, err\n+\t\t}\n \t}\n \t// The session keeps this executable for all its rounds.\n \tbin, version, adopted := a.adoptedRuntime(ctx)\n"
+    }
+   }
+  },
+  {
+   "name": "the document does not say when the check is due",
+   "scenario": "The executor contract says when the check runs",
+   "step": "Then new-runtime-is-adopted-daily: one section names",
+   "files": {
+    "docs/executor-contract.md": {
+     "patch": "--- a/docs/executor-contract.md\n+++ b/docs/executor-contract.md\n@@ -81,9 +81,7 @@\n to `Options.Stderr`.\n \n With `Options.DailyUpdate`, `Start` runs the same check before it chooses the version, so the\n-session already runs a version that has just passed. It does so only when the check is due:\n-`harness.json` is missing or unreadable, or its `checked_at` is missing, more than 24 hours old\n-or in the future. When another process holds `install.lock`, `Start` skips the check and does not\n+session already runs a version that has just passed. When another process holds `install.lock`, `Start` skips the check and does not\n wait. No problem of the check stops `Start`: it is recorded in `last_result` and the version in\n use stays. Only a cancelled caller ends `Start`. When the check has tested a new version, `Start`\n writes the line of `Update` that it passed or failed to `Options.Stderr`; otherwise it writes\n"
+    }
+   }
+  }
+ ]
+}

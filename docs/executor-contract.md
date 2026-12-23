@@ -27,8 +27,9 @@ the compiled version, compared as numbers.
 regular, non-empty, executable file, it and its folders are owned by the user and not writable
 by group or others, and the first word of its `--version` answer is that version. The pinned
 size applies only to the compiled version. In every other case they run the compiled version,
-and `Start` installs it when it is missing. Nothing is installed when the adopted version is
-used, and no version is looked up or downloaded.
+and `Start` installs it when it is missing. The compiled version is not installed when the
+adopted version is used. `Start` looks up and downloads a newer version only with
+`Options.DailyUpdate`, when its check is due (below).
 
 A session keeps the executable it started with in all its rounds. With the adopted version the
 `executor_started` event has `claude_code_source` set to `updated`; with the compiled version
@@ -37,9 +38,21 @@ them. `Probe`, `SetupToken`, `RuntimePath` and `RuntimeDir` always mean the comp
 
 ## Updating Claude Code
 
-`claudecode.Update(ctx, options, out)` looks for a newer Claude Code on demand; `Start` makes
-no check. It waits for `install.lock`, holds it until the check has ended and runs one check,
-whatever the age of the last one. All files are in `~/.kogen/claude-code`.
+`claudecode.Update(ctx, options, out)` looks for a newer Claude Code on demand. It waits for
+`install.lock`, holds it until the check has ended and runs one check, whatever the age of the
+last one. All files are in `~/.kogen/claude-code`.
+
+With `Options.DailyUpdate`, `Start` runs the same check before it chooses the version, when the
+check is due, so a version that passes runs in the same session. Without the option `Start`
+checks nothing. The check is due when `harness.json` is missing or unreadable, or its
+`checked_at` is missing, not a time, more than 24 hours old or in the future. When another
+process holds `install.lock`, `Start` skips the check and does not wait; whether it is due is
+read again under the lock. No problem of the check stops `Start`: the version in use stays, and
+the problem is recorded in `last_result` as for `Update`. Only the caller's cancellation ends
+`Start`, with the error of a cancelled start. When a new version passed or failed the hook test
+in this check, `Start` writes the line of `Update` to `Options.Stderr`; otherwise it writes
+nothing about the check, and no progress of its installation. The installation of a missing
+compiled version still writes its progress and waits for `install.lock`.
 
 The check makes one GET of `/latest` at the download origin (the test origin when
 `KOGEN_CLAUDE_CODE_URL` is set), at most 60 seconds, the body included. The answer, without

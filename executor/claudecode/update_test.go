@@ -314,3 +314,166 @@ func TestCancelledUpdateRecordsNothing(t *testing.T) {
 		t.Errorf("got %v, want no folder, active or record", got)
 	}
 }
+
+// dailySetup is updateSetup with DailyUpdate, the compiled version installed and, unless it is "",
+// the given harness.json.
+func dailySetup(t *testing.T, latest, harness string, cfg *candidateStandIn) (*releases, Options) {
+	t.Helper()
+	r, opts := updateSetup(t, latest, cfg)
+	opts.DailyUpdate = true
+	if err := os.MkdirAll(RuntimeDir(opts.Home), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	compiled := strings.Replace(string(r.binary), strings.TrimSpace(latest), Version, 1)
+	if err := os.WriteFile(RuntimePath(opts.Home), []byte(compiled), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if harness != "" {
+		if err := os.WriteFile(filepath.Join(Root(opts.Home), "harness.json"), []byte(harness), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r, opts
+}
+
+func checkedAt(age time.Duration) string {
+	return `{"checked_at":"` + time.Now().Add(-age).UTC().Format(time.RFC3339) + `"}`
+}
+
+// startedVersion starts one session, closes it and returns its version.
+func startedVersion(t *testing.T, opts Options) string {
+	t.Helper()
+	h := newHarness(t, fakeConfig{})
+	s, err := h.start(opts)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	version, _ := h.eventsNamed("executor_started")[0]["claude_code_version"].(string)
+	return FirstField(version)
+}
+
+func TestStartWithDailyUpdateRunsAndReportsTheHookTest(t *testing.T) {
+	for _, tc := range []struct {
+		name, version, line string
+		cfg                 candidateStandIn
+	}{
+		{name: "passes", version: newer,
+			line: "kogen: Claude Code 2.1.319 passed Kogen's hook self-test; now active (was 2.1.318)\n"},
+		{name: "fails", version: Version, cfg: candidateStandIn{IgnoreDeny: true},
+			line: "kogen: Claude Code 2.1.319 failed Kogen's hook self-test (protected edit was not refused); staying on 2.1.318\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, opts := dailySetup(t, newer, "", &tc.cfg)
+			var stderr bytes.Buffer
+			opts.Stderr = &stderr
+			if got := startedVersion(t, opts); got != tc.version {
+				t.Errorf("got session version %q, want %q", got, tc.version)
+			}
+			if got := stderr.String(); got != tc.line {
+				t.Errorf("got Stderr %q, want %q", got, tc.line)
+			}
+			r.seen()
+			stderr.Reset()
+			if got := startedVersion(t, opts); got != tc.version {
+				t.Errorf("got second session version %q, want %q", got, tc.version)
+			}
+			if got := r.seen(); len(got) != 0 || stderr.Len() != 0 {
+				t.Errorf("got requests %v and Stderr %q from the second Start, want none", got, stderr.String())
+			}
+		})
+	}
+}
+
+func TestStartChecksWhenTheLastCheckIsDue(t *testing.T) {
+	for _, tc := range []struct {
+		name, harness string
+		requests      []string
+	}{
+		{name: "not JSON", harness: `{"checked_at":`, requests: []string{"/latest"}},
+		{name: "not a time", harness: `{"checked_at":"yesterday"}`, requests: []string{"/latest"}},
+		{name: "25 hours old", harness: checkedAt(25 * time.Hour), requests: []string{"/latest"}},
+		{name: "23 hours old", harness: checkedAt(23 * time.Hour)},
+		{name: "1 hour in the future", harness: checkedAt(-time.Hour), requests: []string{"/latest"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, opts := dailySetup(t, Version, tc.harness, &candidateStandIn{})
+			var stderr bytes.Buffer
+			opts.Stderr = &stderr
+			startedVersion(t, opts)
+			if got := r.seen(); !slices.Equal(got, tc.requests) {
+				t.Errorf("got requests %v, want %v", got, tc.requests)
+			}
+			startedVersion(t, opts)
+			if got := r.seen(); len(got) != 0 || stderr.Len() != 0 {
+				t.Errorf("got requests %v and Stderr %q, want none", got, stderr.String())
+			}
+		})
+	}
+}
+
+func TestStartGoesOnWhenTheOriginRefusesConnections(t *testing.T) {
+	_, opts := dailySetup(t, newer, "", &candidateStandIn{})
+	t.Setenv(SeamEnv, "http://127.0.0.1:1")
+	var stderr bytes.Buffer
+	opts.Stderr = &stderr
+	if got := startedVersion(t, opts); got != Version || stderr.Len() != 0 {
+		t.Errorf("got session version %q and Stderr %q, want %s and nothing", got, stderr.String(), Version)
+	}
+	if got := readRecorded(t, opts.Home).LastResult; !strings.HasPrefix(got, "unreachable") {
+		t.Errorf("got last_result %q, want unreachable", got)
+	}
+}
+
+func TestStartSkipsTheCheckWhileTheInstallLockIsHeld(t *testing.T) {
+	r, opts := dailySetup(t, newer, "", &candidateStandIn{})
+	lock, err := lockInstall(context.Background(), filepath.Join(Root(opts.Home), "install.lock"), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	var stderr bytes.Buffer
+	opts.Stderr = &stderr
+	if got := startedVersion(t, opts); got != Version {
+		t.Errorf("got session version %q, want %s", got, Version)
+	}
+	if got := r.seen(); len(got) != 0 || stderr.Len() != 0 {
+		t.Errorf("got requests %v and Stderr %q, want none", got, stderr.String())
+	}
+}
+
+func TestStartChecksOnlyWithDailyUpdate(t *testing.T) {
+	r, opts := dailySetup(t, Version, checkedAt(25*time.Hour), &candidateStandIn{})
+	opts.DailyUpdate = false
+	startedVersion(t, opts)
+	if got := r.seen(); len(got) != 0 {
+		t.Errorf("got requests %v without DailyUpdate, want none", got)
+	}
+	opts.DailyUpdate = true
+	startedVersion(t, opts)
+	if got := r.seen(); !slices.Equal(got, []string{"/latest"}) {
+		t.Errorf("got requests %v with DailyUpdate, want the latest version once", got)
+	}
+}
+
+func TestStartCancelledDuringTheCheck(t *testing.T) {
+	_, opts := dailySetup(t, newer, "", &candidateStandIn{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// The origin cancels the caller once it is asked and never answers.
+	origin := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		cancel()
+		<-req.Context().Done()
+	}))
+	defer origin.Close()
+	t.Setenv(SeamEnv, origin.URL)
+
+	h := newHarness(t, fakeConfig{})
+	_, err := New(opts).Start(ctx, h.task, nil)
+	wantError(t, err, "executor/interrupted")
+	if _, err := os.Stat(filepath.Join(Root(opts.Home), "harness.json")); !os.IsNotExist(err) {
+		t.Errorf("got harness.json (%v), want none", err)
+	}
+}

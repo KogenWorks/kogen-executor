@@ -20,13 +20,16 @@ import (
 )
 
 // The update check: it looks for a newer Claude Code and adopts it only when it passes the hook
-// test (candidate.go).
+// test (candidate.go). Update runs it on demand, Start once a day with Options.DailyUpdate.
 
 // harnessFile is the name of the file in Root(home) that records the last check.
 const harnessFile = "harness.json"
 
 // latestTimeout is the only time limit of the lookup of the latest version, its body included.
 const latestTimeout = 60 * time.Second
+
+// checkInterval is the age of the last check after which Start makes another one.
+const checkInterval = 24 * time.Hour
 
 // answerShown is how many characters of a malformed answer are quoted.
 const answerShown = 40
@@ -71,18 +74,69 @@ func Update(ctx context.Context, opts Options, out io.Writer) error {
 	}
 	defer lock.Close()
 
+	result, err := a.checkAndRecord(ctx, a.stderr())
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(out, "kogen: %s\n", result.line); err != nil {
+		return unfinished(err)
+	}
+	return nil
+}
+
+// checkWhenDue is the check of Start. It runs when one is due and no other process holds the
+// install lock, without waiting for it, and writes a line only about a hook test it ran. It
+// reports no problem: the version in use stays. The caller sees its own cancellation in ctx.
+func (a *adapter) checkWhenDue(ctx context.Context) {
+	root := Root(a.opts.Home)
+	record := filepath.Join(root, harnessFile)
+	if !checkDue(record) {
+		return
+	}
+	lock, ok := tryLockInstall(filepath.Join(root, "install.lock"))
+	if !ok {
+		return
+	}
+	defer lock.Close()
+	// Another process may have ended its check since the record was read.
+	if !checkDue(record) {
+		return
+	}
+	// The progress of the installation comes before the result is known, so it is not written.
+	result, err := a.checkAndRecord(ctx, io.Discard)
+	if err == nil && (result.adopted || result.failed != "") {
+		fmt.Fprintf(a.stderr(), "kogen: %s\n", result.line)
+	}
+}
+
+// checkDue reports whether the record at path has no time of a last check, or one that is more
+// than checkInterval old or in the future.
+func checkDue(path string) bool {
+	at, err := time.Parse(time.RFC3339, readHarness(path).CheckedAt)
+	if err != nil {
+		return true
+	}
+	age := time.Since(at)
+	return age < 0 || age > checkInterval
+}
+
+// checkAndRecord runs one check and records it in harnessFile. The progress of an installation
+// goes to progress. Its error is that of Update. The caller holds the install lock.
+func (a *adapter) checkAndRecord(ctx context.Context, progress io.Writer) (checkResult, error) {
+	var none checkResult
+	root := Root(a.opts.Home)
 	// The version in use is the one Start would run.
 	inUse := Version
 	if _, answer, adopted := a.adoptedRuntime(ctx); adopted {
 		inUse = FirstField(answer)
 	}
 	if ctx.Err() != nil {
-		return classify(ctx)
+		return none, classify(ctx)
 	}
 	record := readHarness(filepath.Join(root, harnessFile))
-	result, err := a.checkForUpdate(ctx, inUse, record.Failed)
+	result, err := a.checkForUpdate(ctx, inUse, record.Failed, progress)
 	if err != nil && ctx.Err() != nil {
-		return classify(ctx) // the check did not end, so there is no result to record
+		return none, classify(ctx) // the check did not end, so there is no result to record
 	}
 
 	if _, serr := os.Lstat(filepath.Join(root, ActiveFile)); errors.Is(serr, fs.ErrNotExist) {
@@ -101,33 +155,31 @@ func Update(ctx context.Context, opts Options, out io.Writer) error {
 	}
 	if werr := a.replaceFile(harnessFile, mustJSON(record)); werr != nil {
 		if err != nil {
-			return unfinished(errors.New(errorDetail(err) + "; " + errorDetail(werr)))
+			return none, unfinished(errors.New(errorDetail(err) + "; " + errorDetail(werr)))
 		}
 		if result.adopted {
 			// A problem leaves no folder of the candidate, so active must not name it either.
 			undo := a.replaceFile(ActiveFile, []byte(inUse+"\n"))
 			if undo == nil {
-				undo = os.RemoveAll(filepath.Dir(versionPath(opts.Home, result.latest)))
+				undo = os.RemoveAll(filepath.Dir(versionPath(a.opts.Home, result.latest)))
 			}
 			if undo != nil {
 				werr = errors.New(errorDetail(werr) + "; " + errorDetail(undo))
 			}
 		}
-		return unfinished(werr)
+		return none, unfinished(werr)
 	}
 	if err != nil {
-		return unfinished(err)
+		return none, unfinished(err)
 	}
-	if _, err := fmt.Fprintf(out, "kogen: %s\n", result.line); err != nil {
-		return unfinished(err)
-	}
-	return nil
+	return result, nil
 }
 
 // checkForUpdate asks for the latest version and, when it is newer than inUse and not in failed,
 // installs and tests it. It adopts a version that passes and removes one that does not. After an
-// error no folder of the candidate is left. The caller holds the install lock.
-func (a *adapter) checkForUpdate(ctx context.Context, inUse string, failed map[string]string) (checkResult, error) {
+// error no folder of the candidate is left. The progress of the installation goes to progress.
+// The caller holds the install lock.
+func (a *adapter) checkForUpdate(ctx context.Context, inUse string, failed map[string]string, progress io.Writer) (checkResult, error) {
 	var none checkResult
 	base, seam, err := seamOrigin()
 	if err != nil {
@@ -164,7 +216,7 @@ func (a *adapter) checkForUpdate(ctx context.Context, inUse string, failed map[s
 		return none, unavailable("cannot remove " + dir + ": " + err.Error())
 	}
 	platform, _ := pinFor(a.goos, a.goarch)
-	if err := a.installRelease(ctx, base, latest, platform, true); err != nil {
+	if err := a.installRelease(ctx, base, latest, platform, true, progress); err != nil {
 		return none, err
 	}
 	check, err := a.testCandidate(ctx, bin)
