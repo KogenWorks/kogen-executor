@@ -67,6 +67,16 @@ func TestProbeRunsInstalledRuntime(t *testing.T) {
 	wantError(t, "claudecode.Probe installs nothing: a missing runtime is unavailable (kogen cli/claude_runtime_test.go)", err, "executor", executor.ReasonUnavailable)
 }
 
+// An update that cannot begin returns the refusal of Start and writes nothing.
+func TestUpdate(t *testing.T) {
+	t.Parallel()
+	requireSupported(t)
+	var out bytes.Buffer
+	err := claudecode.Update(context.Background(), claudecode.Options{}, &out)
+	wantError(t, "claudecode.Update without a home (kogen cli)", err, "executor", executor.ReasonUnavailable)
+	eq(t, "claudecode.Update output without a check (kogen cli)", out.String(), "")
+}
+
 func TestDescribe(t *testing.T) {
 	t.Parallel()
 	requireSupported(t)

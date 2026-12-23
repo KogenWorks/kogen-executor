@@ -610,7 +610,7 @@ func TestDownloadLateEndAfterIdleExpiry(t *testing.T) {
 			a := installer(t.TempDir(), nil)
 			a.setDownloadIdleTimeoutForTest(200 * time.Millisecond)
 			file := filepath.Join(t.TempDir(), "claude")
-			digest, retry, err := a.downloadBinary(context.Background(), "http://127.0.0.1:9/claude", file, want)
+			digest, retry, err := a.downloadBinary(context.Background(), Version, "http://127.0.0.1:9/claude", file, want)
 			if retry != tc.stalled {
 				t.Fatalf("retry %v, want %v: %v", retry, tc.stalled, err)
 			}
@@ -715,7 +715,7 @@ func TestDownloadTransportErrors(t *testing.T) {
 			old := http.DefaultClient
 			http.DefaultClient = &http.Client{Transport: &http.Transport{Proxy: nil}}
 			defer func() { http.DefaultClient = old }()
-			_, retry, err := installer(t.TempDir(), nil).downloadBinary(context.Background(), source, filepath.Join(t.TempDir(), "claude"), pin{size: 1})
+			_, retry, err := installer(t.TempDir(), nil).downloadBinary(context.Background(), Version, source, filepath.Join(t.TempDir(), "claude"), pin{size: 1})
 			if err == nil || !retry {
 				t.Fatalf("retry %v: %v", retry, err)
 			}

@@ -11,7 +11,7 @@ import (
 )
 
 // ActiveFile is the name of the file in Root(home) that names the adopted version: a newer
-// Claude Code that Kogen's daily test passed.
+// Claude Code that passed Kogen's hook test (update.go).
 const ActiveFile = "active"
 
 // The sources of the Claude Code that runs. The executor_started event has claude_code_source

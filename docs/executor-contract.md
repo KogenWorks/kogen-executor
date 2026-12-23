@@ -35,6 +35,51 @@ A session keeps the executable it started with in all its rounds. With the adopt
 the field is absent. `Active` names the version and path without running or fully checking
 them. `Probe`, `SetupToken`, `RuntimePath` and `RuntimeDir` always mean the compiled version.
 
+## Updating Claude Code
+
+`claudecode.Update(ctx, options, out)` looks for a newer Claude Code on demand; `Start` makes
+no check. It waits for `install.lock`, holds it until the check has ended and runs one check,
+whatever the age of the last one. All files are in `~/.kogen/claude-code`.
+
+The check makes one GET of `/latest` at the download origin (the test origin when
+`KOGEN_CLAUDE_CODE_URL` is set), at most 60 seconds, the body included. The answer, without
+surrounding white space, is a version in the form that `active` accepts. It is compared as
+numbers with the version in use, which is the one `Start` would run. A version that is not
+newer, or that is recorded as failed, is not downloaded. A newer one is installed into its own
+folder, with size and SHA-256 from `/<version>/manifest.json` of the origin, also at the
+official origin; then the hook test runs. A version that passes is written into `active`. The
+folder of one that does not is removed, and the version is recorded as failed. `active` never
+names a version that has not passed, and `Update` does not install the compiled version.
+
+`harness.json` is a JSON object, written when the check ends, also after a problem:
+
+- `checked_at`: the time, UTC, RFC 3339.
+- `last_result`: what happened, as text. When `/latest` gives no version it begins with
+  `unreachable` (the origin does not answer, or answers with another status than 200),
+  `malformed answer` (the text ends with the answer in double quotes, cut after 40 characters
+  and followed by `...`) or `timeout`.
+- `failed`: an object from version to the failing check of its hook test. Entries stay.
+
+A missing or unreadable `harness.json` counts as empty. A check that ends without a file
+`active` writes the version in use into it. Both files are replaced whole: a reader sees the old
+file or the new one.
+
+`Update` writes one line to `out`, for example:
+
+```
+kogen: Claude Code 2.1.319 passed Kogen's hook self-test; now active (was 2.1.318)
+kogen: Claude Code 2.1.319 failed Kogen's hook self-test (protected edit was not refused); staying on 2.1.318
+kogen: Claude Code 2.1.318 is current (latest is 2.1.318)
+kogen: Claude Code 2.1.319 failed Kogen's hook self-test earlier (protected edit was not refused); staying on 2.1.318
+```
+
+A problem (the lookup, the download, a hook test that could not run, a file that could not be
+written) writes nothing to `out`, records no version as failed and leaves no folder of the
+candidate. It is returned as `environment/claude_code_update_unfinished` with exit 3. A
+cancelled caller gets the error of a cancelled start and no result is recorded. An unsupported
+platform or a missing home gives the refusal of `Start`. The progress of the installation goes
+to `Options.Stderr`.
+
 ## Provider failures
 
 An error result reporting a provider overload, temporary unavailability, a 5xx API status, a lost API connection, a DNS lookup failure, a timeout or broken-pipe code

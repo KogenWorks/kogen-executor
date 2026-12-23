@@ -306,14 +306,22 @@ func (a *adapter) ensureRuntime(ctx context.Context) error {
 	return a.install(ctx)
 }
 
-// ensureDirs refuses an unsupported platform or a missing home and makes Kogen's root and
-// configuration directory exist, private to the user.
-func (a *adapter) ensureDirs() error {
+// supported refuses an unsupported platform or a missing home.
+func (a *adapter) supported() error {
 	if _, ok := pinFor(a.goos, a.goarch); !ok {
 		return unavailable(UnsupportedMessage(a.goos, a.goarch))
 	}
 	if a.opts.Home == "" {
 		return unavailable("cannot locate your home directory for Kogen's Claude Code runtime")
+	}
+	return nil
+}
+
+// ensureDirs refuses what supported refuses and makes Kogen's root and configuration directory
+// exist, private to the user.
+func (a *adapter) ensureDirs() error {
+	if err := a.supported(); err != nil {
+		return err
 	}
 	root := Root(a.opts.Home)
 	for _, dir := range []string{root, ConfigDir(a.opts.Home)} {
@@ -353,16 +361,33 @@ func (a *adapter) install(ctx context.Context) error {
 		return err
 	}
 	defer lock.Close()
-	// Leftovers of interrupted installations; no other installation runs while the lock is held.
-	leftovers, _ := filepath.Glob(filepath.Join(root, ".partial-*"))
+	if err := a.removeLeftovers(); err != nil {
+		return err
+	}
+	if _, present, err := a.inspectRuntime(); err != nil || present {
+		return err
+	}
+	return a.installRelease(ctx, base, Version, want, seam)
+}
+
+// removeLeftovers removes what interrupted installations and file replacements left. The caller
+// holds the install lock, so none of them is running.
+func (a *adapter) removeLeftovers() error {
+	leftovers, _ := filepath.Glob(filepath.Join(Root(a.opts.Home), ".partial-*"))
 	for _, p := range leftovers {
 		if err := os.RemoveAll(p); err != nil {
 			return unavailable("cannot remove the unfinished installation " + p + ": " + err.Error())
 		}
 	}
-	if _, present, err := a.inspectRuntime(); err != nil || present {
-		return err
-	}
+	return nil
+}
+
+// installRelease downloads version from base, verifies it and installs it into its folder. With
+// manifest its size and SHA-256 are those of the manifest at base, otherwise those of want. The
+// caller holds the install lock.
+func (a *adapter) installRelease(ctx context.Context, base, version string, want pin, manifest bool) error {
+	root := Root(a.opts.Home)
+	dir := filepath.Dir(versionPath(a.opts.Home, version))
 	partial, err := os.MkdirTemp(root, ".partial-")
 	if err != nil {
 		return unavailable("cannot create an installation directory in " + root + ": " + err.Error())
@@ -373,22 +398,22 @@ func (a *adapter) install(ctx context.Context) error {
 			os.RemoveAll(partial)
 		}
 	}()
-	fmt.Fprintf(a.stderr(), "kogen: installing Claude Code %s into %s\n", Version, RuntimeDir(a.opts.Home))
+	fmt.Fprintf(a.stderr(), "kogen: installing Claude Code %s into %s\n", version, dir)
 
-	if seam {
-		manifestURL := base + "/" + Version + "/manifest.json"
-		checksum, size, err := a.fetchManifest(ctx, manifestURL, want.platform)
+	if manifest {
+		manifestURL := base + "/" + version + "/manifest.json"
+		checksum, size, err := a.fetchManifest(ctx, version, manifestURL, want.platform)
 		if err != nil {
 			return err
 		}
 		want.sha256, want.size = checksum, size
 	}
-	source := base + "/" + Version + "/" + want.platform + "/claude"
+	source := base + "/" + version + "/" + want.platform + "/claude"
 	file := filepath.Join(partial, "claude")
 	var digest string
 	for attempt := 1; attempt <= downloadAttempts; attempt++ {
 		var retry bool
-		digest, retry, err = a.downloadBinary(ctx, source, file, want)
+		digest, retry, err = a.downloadBinary(ctx, version, source, file, want)
 		if ctx.Err() != nil {
 			return classify(ctx)
 		}
@@ -424,13 +449,12 @@ func (a *adapter) install(ctx context.Context) error {
 	if err != nil {
 		return unavailable("the downloaded Claude Code does not run: " + err.Error() + "; nothing was installed")
 	}
-	if answer := strings.TrimSpace(string(reported)); !Pinned(answer) {
-		return unavailable("the downloaded Claude Code reports " + answer + ", not " + Version + "; nothing was installed")
+	if answer := strings.TrimSpace(string(reported)); FirstField(answer) != version {
+		return unavailable("the downloaded Claude Code reports " + answer + ", not " + version + "; nothing was installed")
 	}
-	dir := RuntimeDir(a.opts.Home)
 	// An empty version directory (no executable in it) is no installation; Rename replaces it.
 	if err := os.Rename(partial, dir); err != nil {
-		return unavailable("cannot install Claude Code " + Version + " into " + dir + ": " + err.Error() + "; remove " + dir + " and run again")
+		return unavailable("cannot install Claude Code " + version + " into " + dir + ": " + err.Error() + "; remove " + dir + " and run again")
 	}
 	installed = true
 	if err := a.flushFile(root); err != nil {
@@ -440,15 +464,15 @@ func (a *adapter) install(ctx context.Context) error {
 		}
 		return unavailable(detail + "; nothing was installed")
 	}
-	fmt.Fprintf(a.stderr(), "kogen: installed Claude Code %s (sha256 %s)\n", Version, digest)
+	fmt.Fprintf(a.stderr(), "kogen: installed Claude Code %s (sha256 %s)\n", version, digest)
 	return nil
 }
 
 // downloadBinary performs one clean attempt. Only transport failures and transient
 // HTTP responses are retryable; local writes and completed pin mismatches are not.
-func (a *adapter) downloadBinary(ctx context.Context, source, file string, want pin) (string, bool, error) {
+func (a *adapter) downloadBinary(ctx context.Context, version, source, file string, want pin) (string, bool, error) {
 	fail := func(detail string) error {
-		return unavailable("cannot download Claude Code " + Version + " from " + source + ": " + detail)
+		return unavailable("cannot download Claude Code " + version + " from " + source + ": " + detail)
 	}
 	downloadCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -502,13 +526,13 @@ func (a *adapter) downloadBinary(ctx context.Context, source, file string, want 
 	}
 	digest := hex.EncodeToString(hash.Sum(nil))
 	if n < want.size {
-		return "", false, unavailable(fmt.Sprintf("the downloaded Claude Code %s is shorter than its pinned size: received %d bytes, expected %d; nothing was installed", Version, n, want.size))
+		return "", false, unavailable(fmt.Sprintf("the downloaded Claude Code %s is shorter than its pinned size: received %d bytes, expected %d; nothing was installed", version, n, want.size))
 	}
 	if n > want.size {
-		return "", false, unavailable(fmt.Sprintf("the downloaded Claude Code %s is longer than its pinned size: received %d bytes, expected %d; nothing was installed", Version, n, want.size))
+		return "", false, unavailable(fmt.Sprintf("the downloaded Claude Code %s is longer than its pinned size: received %d bytes, expected %d; nothing was installed", version, n, want.size))
 	}
 	if digest != want.sha256 {
-		return "", false, unavailable("the downloaded Claude Code " + Version + " does not match its pinned SHA-256; nothing was installed")
+		return "", false, unavailable("the downloaded Claude Code " + version + " does not match its pinned SHA-256; nothing was installed")
 	}
 	if err := a.flushFile(file); err != nil {
 		return "", false, unavailable("cannot flush " + file + " to disk: " + cause(err) + "; nothing was installed")
@@ -578,9 +602,9 @@ func (b *idleReader) stop() bool {
 
 // get is one HTTP GET whose response headers are bounded; anything but 200 is a refusal.
 // Closing the returned body releases the request.
-func (a *adapter) get(ctx context.Context, source string) (*http.Response, error) {
+func (a *adapter) get(ctx context.Context, version, source string) (*http.Response, error) {
 	fail := func(detail string) error {
-		return unavailable("cannot download Claude Code " + Version + " from " + source + ": " + detail)
+		return unavailable("cannot download Claude Code " + version + " from " + source + ": " + detail)
 	}
 	reqCtx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, source, nil)
@@ -608,9 +632,9 @@ func (a *adapter) get(ctx context.Context, source string) (*http.Response, error
 	return resp, nil
 }
 
-// fetchManifest reads the official manifest shape from the test seam.
-func (a *adapter) fetchManifest(ctx context.Context, source, platform string) (checksum string, size int64, err error) {
-	resp, err := a.get(ctx, source)
+// fetchManifest reads the size and SHA-256 of version from the manifest at source.
+func (a *adapter) fetchManifest(ctx context.Context, version, source, platform string) (checksum string, size int64, err error) {
+	resp, err := a.get(ctx, version, source)
 	if err != nil {
 		return "", 0, err
 	}
@@ -625,11 +649,11 @@ func (a *adapter) fetchManifest(ctx context.Context, source, platform string) (c
 		if ctx.Err() != nil {
 			return "", 0, classify(ctx)
 		}
-		return "", 0, unavailable("cannot download Claude Code " + Version + " from " + source + ": " + err.Error())
+		return "", 0, unavailable("cannot download Claude Code " + version + " from " + source + ": " + err.Error())
 	}
 	p := m.Platforms[platform]
 	if !checksumRe.MatchString(p.Checksum) || p.Size <= 0 {
-		return "", 0, unavailable("cannot download Claude Code " + Version + " from " + source + ": no checksum and size for " + platform)
+		return "", 0, unavailable("cannot download Claude Code " + version + " from " + source + ": no checksum and size for " + platform)
 	}
 	return p.Checksum, p.Size, nil
 }
