@@ -2,7 +2,7 @@
 
 Kogen's shared execution and session contracts and its backend adapters.
 
-It is a component of [Kogen](https://github.com/KogenAI/kogen), which pins an exact version of it and assembles the `kogen` program.
+It is a component of [Kogen](https://github.com/KogenWorks/kogen), which pins an exact version of it and assembles the `kogen` program.
 
 ## Packages
 
@@ -71,7 +71,7 @@ Run it after any change to how an executor starts its agent.
 Install Go 1.27.2, then clone and download the public dependencies:
 
 ```sh
-git clone https://github.com/KogenAI/kogen-executor
+git clone https://github.com/KogenWorks/kogen-executor
 cd kogen-executor
 go mod download
 ```
