@@ -213,3 +213,48 @@ func (d *descendants) stop() {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// DescendantTracker follows the processes below one child of another executor adapter.
+type DescendantTracker struct {
+	desc descendants
+	end  func()
+}
+
+// TrackDescendants records the descendants of the running child root, again and again until
+// Stop. Call it before the child is reaped, so that root still names that child.
+func TrackDescendants(root int) *DescendantTracker {
+	t := &DescendantTracker{}
+	t.desc.begin(root)
+	t.desc.refresh()
+	t.end = t.desc.track()
+	return t
+}
+
+// Refresh adds the current descendants to the record.
+func (t *DescendantTracker) Refresh() { t.desc.refresh() }
+
+// Live refreshes the record and returns the pids of its processes that are still running.
+// Without a process listing it returns none.
+func (t *DescendantTracker) Live() []int {
+	t.desc.refresh()
+	t.desc.mu.Lock()
+	list := append([]procID(nil), t.desc.order...)
+	t.desc.mu.Unlock()
+	rows, ok := readProcesses()
+	if !ok {
+		return nil
+	}
+	var pids []int
+	for _, id := range list {
+		if id.running(rows) {
+			pids = append(pids, id.pid)
+		}
+	}
+	return pids
+}
+
+// Stop ends the tracking and kills every recorded descendant that is still the same process.
+func (t *DescendantTracker) Stop() {
+	t.end()
+	t.desc.stop()
+}

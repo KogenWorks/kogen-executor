@@ -76,9 +76,8 @@ func failureCause(result json.RawMessage, stderr string, env []string) string {
 		texts = []string{jsonText(r.Error), jsonText(object.Message), jsonText(r.Response), stderr}
 	}
 	for _, text := range texts {
-		// The masking needs the line ends, but takes other control characters for text, not for
-		// separators. It comes before the cut, which could leave part of a secret.
-		text = strings.TrimSpace(blankControls(claudecode.RedactSecrets(blankControls(text, "\t\r\n"), env), ""))
+		// Masking comes before the cut, which could leave part of a secret.
+		text = maskedLine(text, env)
 		if text == "" {
 			continue
 		}
@@ -88,6 +87,13 @@ func failureCause(result json.RawMessage, stderr string, env []string) string {
 		return ": " + text
 	}
 	return ""
+}
+
+// maskedLine is text on one line with its credentials, and the secrets of env, masked.
+func maskedLine(text string, env []string) string {
+	// The masking needs the line ends, but takes other control characters for text, not for
+	// separators.
+	return strings.TrimSpace(blankControls(claudecode.RedactSecrets(blankControls(text, "\t\r\n"), env), ""))
 }
 
 // jsonText is the string raw holds, or "" when it holds none.

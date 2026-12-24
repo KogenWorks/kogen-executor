@@ -1,0 +1,73 @@
+{
+ "correct": {
+  "files": {
+   "executor/claudecode/tracker.go": "package claudecode\n\n// Descendants records the processes below one agent program while it runs and stops them when\n// its round ends, for the other adapters.\ntype Descendants struct {\n\td     descendants\n\tclose func()\n}\n\n// TrackDescendants starts recording the processes below pid. Close ends the recording.\nfunc TrackDescendants(pid int) *Descendants {\n\tt := &Descendants{}\n\tt.d.begin(pid)\n\tt.close = t.d.track()\n\treturn t\n}\n\n// Record adds the current descendants. It is called before the program is killed, which leaves\n// them without their parent.\nfunc (t *Descendants) Record() { t.d.refresh() }\n\n// Live records the current descendants and returns the pids of the recorded ones still alive.\nfunc (t *Descendants) Live() []int {\n\tt.d.refresh()\n\tt.d.mu.Lock()\n\tlist := append([]procID(nil), t.d.order...)\n\tt.d.mu.Unlock()\n\trows, ok := readProcesses()\n\tif !ok {\n\t\treturn nil\n\t}\n\tvar pids []int\n\tfor _, id := range list {\n\t\tif id.running(rows) {\n\t\t\tpids = append(pids, id.pid)\n\t\t}\n\t}\n\treturn pids\n}\n\n// Stop kills the recorded descendants that are still alive and waits for them to be gone.\nfunc (t *Descendants) Stop() { t.d.stop() }\n\n// Close ends the recording.\nfunc (t *Descendants) Close() { t.close() }\n",
+   "executor/antigravity/processes.go": "package antigravity\n\nimport (\n\t\"os/exec\"\n\t\"strconv\"\n\t\"strings\"\n\t\"syscall\"\n\n\t\"github.com/KogenAI/kogen-executor/executor\"\n\t\"github.com/KogenAI/kogen-executor/executor/claudecode\"\n)\n\n// recordProcesses emits the live descendants of a silent round, before they are ended. Without a\n// process listing there is nothing to record.\nfunc (s *session) recordProcesses(pids []int, env []string) {\n\tif s.emit == nil || len(pids) == 0 {\n\t\treturn\n\t}\n\tlist := make([]string, len(pids))\n\tfor i, pid := range pids {\n\t\tlist[i] = strconv.Itoa(pid)\n\t}\n\tout, err := exec.Command(\"ps\", \"-ww\", \"-o\", \"pid=,ppid=,pgid=,stat=,wchan=,args=\", \"-p\", strings.Join(list, \",\")).Output()\n\tif err != nil {\n\t\treturn\n\t}\n\tvar processes []map[string]any\n\tfor _, line := range strings.Split(string(out), \"\\n\") {\n\t\tvar f [5]string\n\t\trest := strings.TrimSpace(line)\n\t\tfor i := range f {\n\t\t\tf[i], rest, _ = strings.Cut(rest, \" \")\n\t\t\trest = strings.TrimLeft(rest, \" \")\n\t\t}\n\t\tpid, err1 := strconv.Atoi(f[0])\n\t\tppid, err2 := strconv.Atoi(f[1])\n\t\tpgid, err3 := strconv.Atoi(f[2])\n\t\tif err1 != nil || err2 != nil || err3 != nil {\n\t\t\tcontinue\n\t\t}\n\t\tp := map[string]any{\"pid\": pid, \"ppid\": ppid, \"pgid\": pgid, \"state\": f[3], \"command\": claudecode.RedactSecrets(rest, env)}\n\t\tif sid, _, errno := syscall.RawSyscall(syscall.SYS_GETSID, uintptr(pid), 0, 0); errno == 0 {\n\t\t\tp[\"sid\"] = int(sid)\n\t\t}\n\t\tif f[4] != \"-\" && f[4] != \"0\" {\n\t\t\tp[\"wchan\"] = f[4]\n\t\t}\n\t\tprocesses = append(processes, p)\n\t}\n\ts.emit(map[string]any{\"event\": \"executor_silent_processes\", \"executor\": executor.Antigravity, \"role\": s.task.Role, \"session_id\": s.handle.SessionID, \"processes\": processes})\n}\n",
+   "executor/antigravity/antigravity.go": {
+    "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -16,6 +16,7 @@\n \t\"time\"\n \n \t\"github.com/KogenAI/kogen-executor/executor\"\n+\t\"github.com/KogenAI/kogen-executor/executor/claudecode\"\n \t\"github.com/KogenAI/kogen-loop/sys\"\n )\n \n@@ -115,6 +116,17 @@\n \t\tstderr.Close()\n \t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonUnavailable, \"agy is missing\")\n \t}\n+\t// Every descendant of agy is stopped when the round ends, also outside its process group.\n+\tdescendants := claudecode.TrackDescendants(cmd.Process.Pid)\n+\tdefer func() {\n+\t\tdescendants.Stop()\n+\t\tdescendants.Close()\n+\t}()\n+\tstop := func() {\n+\t\tdescendants.Record()\n+\t\tsyscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)\n+\t\tdescendants.Stop()\n+\t}\n \tvar last lastLine\n \tdrained := make(chan struct{})\n \tgo func() {\n@@ -137,7 +149,7 @@\n \t\tdefer close(stopped)\n \t\tselect {\n \t\tcase <-ctx.Done():\n-\t\t\tsyscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)\n+\t\t\tstop()\n \t\tcase <-silC:\n \t\t\tselect {\n \t\t\tcase <-done:\n@@ -146,8 +158,9 @@\n \t\t\t}\n \t\t\tif ctx.Err() == nil {\n \t\t\t\tsilent.Store(true)\n+\t\t\t\ts.recordProcesses(descendants.Live(), cmd.Env)\n \t\t\t}\n-\t\t\tsyscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)\n+\t\t\tstop()\n \t\tcase <-done:\n \t\t}\n \t}()\n"
+   }
+  }
+ },
+ "wrong": [
+  {
+   "name": "descendants survive a round that ends on its own",
+   "scenario": "A successful round stops the child",
+   "step": "Then antigravity-round-stops-detached-processes: the child and every process it started are gone when the round returns",
+   "files": {
+    "executor/antigravity/antigravity.go": {
+     "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -119,7 +119,6 @@\n \t// Every descendant of agy is stopped when the round ends, also outside its process group.\n \tdescendants := claudecode.TrackDescendants(cmd.Process.Pid)\n \tdefer func() {\n-\t\tdescendants.Stop()\n \t\tdescendants.Close()\n \t}()\n \tstop := func() {\n"
+    }
+   }
+  },
+  {
+   "name": "the record is emitted after the processes are ended",
+   "scenario": "A silent round records and stops a child that stopped itself",
+   "step": "And antigravity-round-stops-detached-processes: the descendants are recorded before they are ended",
+   "files": {
+    "executor/antigravity/antigravity.go": {
+     "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -158,7 +158,14 @@\n \t\t\t}\n \t\t\tif ctx.Err() == nil {\n \t\t\t\tsilent.Store(true)\n-\t\t\t\ts.recordProcesses(descendants.Live(), cmd.Env)\n+\t\t\t\tvar held map[string]any\n+\t\t\t\tlate := *s\n+\t\t\t\tlate.emit = func(e map[string]any) { held = e }\n+\t\t\t\tlate.recordProcesses(descendants.Live(), cmd.Env)\n+\t\t\t\tstop()\n+\t\t\t\tif held != nil && s.emit != nil {\n+\t\t\t\t\ts.emit(held)\n+\t\t\t\t}\n \t\t\t}\n \t\t\tstop()\n \t\tcase <-done:\n"
+    }
+   }
+  },
+  {
+   "name": "only the direct children are recorded",
+   "scenario": "A silent round records and stops a child that stopped itself",
+   "step": "And antigravity-round-stops-detached-processes: every live descendant of the program is recorded with its process id, parent id, process group, session and command",
+   "files": {
+    "executor/antigravity/processes.go": {
+     "patch": "--- a/executor/antigravity/processes.go\n+++ b/executor/antigravity/processes.go\n@@ -35,7 +35,7 @@\n \t\tpid, err1 := strconv.Atoi(f[0])\n \t\tppid, err2 := strconv.Atoi(f[1])\n \t\tpgid, err3 := strconv.Atoi(f[2])\n-\t\tif err1 != nil || err2 != nil || err3 != nil {\n+\t\tif err1 != nil || err2 != nil || err3 != nil || strings.Contains(\",\"+strings.Join(list, \",\")+\",\", \",\"+f[1]+\",\") {\n \t\t\tcontinue\n \t\t}\n \t\tp := map[string]any{\"pid\": pid, \"ppid\": ppid, \"pgid\": pgid, \"state\": f[3], \"command\": claudecode.RedactSecrets(rest, env)}\n"
+    }
+   }
+  },
+  {
+   "name": "credentials of the agent environment are not masked",
+   "scenario": "A silent round records and stops a child that stopped itself",
+   "step": "And antigravity-round-stops-detached-processes: no event of the round holds a credential from a descendant's command line",
+   "files": {
+    "executor/antigravity/processes.go": {
+     "patch": "--- a/executor/antigravity/processes.go\n+++ b/executor/antigravity/processes.go\n@@ -38,7 +38,7 @@\n \t\tif err1 != nil || err2 != nil || err3 != nil {\n \t\t\tcontinue\n \t\t}\n-\t\tp := map[string]any{\"pid\": pid, \"ppid\": ppid, \"pgid\": pgid, \"state\": f[3], \"command\": claudecode.RedactSecrets(rest, env)}\n+\t\tp := map[string]any{\"pid\": pid, \"ppid\": ppid, \"pgid\": pgid, \"state\": f[3], \"command\": claudecode.RedactSecrets(rest, nil)}\n \t\tif sid, _, errno := syscall.RawSyscall(syscall.SYS_GETSID, uintptr(pid), 0, 0); errno == 0 {\n \t\t\tp[\"sid\"] = int(sid)\n \t\t}\n"
+    }
+   }
+  },
+  {
+   "name": "the wait channel is left out",
+   "scenario": "A silent round records and stops a child that stopped itself",
+   "step": "And antigravity-round-stops-detached-processes: the record of a stopped descendant names its wait channel where the system gives one",
+   "files": {
+    "executor/antigravity/processes.go": {
+     "patch": "--- a/executor/antigravity/processes.go\n+++ b/executor/antigravity/processes.go\n@@ -43,7 +43,7 @@\n \t\t\tp[\"sid\"] = int(sid)\n \t\t}\n \t\tif f[4] != \"-\" && f[4] != \"0\" {\n-\t\t\tp[\"wchan\"] = f[4]\n+\t\t\tp[\"wait\"] = \"\"\n \t\t}\n \t\tprocesses = append(processes, p)\n \t}\n"
+    }
+   }
+  },
+  {
+   "name": "the process state is left out",
+   "scenario": "A silent round records and stops a child that stopped itself",
+   "step": "And antigravity-round-stops-detached-processes: an event of the round names the child's process id, its command and its stopped state",
+   "files": {
+    "executor/antigravity/processes.go": {
+     "patch": "--- a/executor/antigravity/processes.go\n+++ b/executor/antigravity/processes.go\n@@ -38,7 +38,7 @@\n \t\tif err1 != nil || err2 != nil || err3 != nil {\n \t\t\tcontinue\n \t\t}\n-\t\tp := map[string]any{\"pid\": pid, \"ppid\": ppid, \"pgid\": pgid, \"state\": f[3], \"command\": claudecode.RedactSecrets(rest, env)}\n+\t\tp := map[string]any{\"pid\": pid, \"ppid\": ppid, \"pgid\": pgid, \"command\": claudecode.RedactSecrets(rest, env)}\n \t\tif sid, _, errno := syscall.RawSyscall(syscall.SYS_GETSID, uintptr(pid), 0, 0); errno == 0 {\n \t\t\tp[\"sid\"] = int(sid)\n \t\t}\n"
+    }
+   }
+  }
+ ]
+}

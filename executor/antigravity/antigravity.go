@@ -11,11 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-executor/executor/claudecode"
 	"github.com/KogenAI/kogen-loop/sys"
 )
 
@@ -115,6 +117,19 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 		stderr.Close()
 		return executor.RoundResult{}, executor.Fail(executor.ReasonUnavailable, "agy is missing")
 	}
+	// The descendants of agy, also those outside its process group, end with the round.
+	tracker := claudecode.TrackDescendants(cmd.Process.Pid)
+	defer tracker.Stop()
+	// The silence watch records processes while the stream may still deliver an event.
+	emit := s.emit
+	if emit != nil {
+		var mu sync.Mutex
+		emit = func(event map[string]any) {
+			mu.Lock()
+			defer mu.Unlock()
+			s.emit(event)
+		}
+	}
 	var last lastLine
 	drained := make(chan struct{})
 	go func() {
@@ -133,11 +148,18 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	done := make(chan struct{})
 	stopped := make(chan struct{})
 	var silent atomic.Bool
+	// kill ends the round's processes while agy is not reaped yet: what left its group can only
+	// be found while its parents are alive.
+	kill := func() {
+		tracker.Refresh()
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		tracker.Stop()
+	}
 	go func() {
 		defer close(stopped)
 		select {
 		case <-ctx.Done():
-			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			kill()
 		case <-silC:
 			select {
 			case <-done:
@@ -146,15 +168,16 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 			}
 			if ctx.Err() == nil {
 				silent.Store(true)
+				s.recordProcesses(emit, tracker.Live(), cmd.Env)
 			}
-			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			kill()
 		case <-done:
 		}
 	}()
 	var final json.RawMessage
 	var streamErr error
 	if stream {
-		final, streamErr = finalResultWatched(pipe, s.emit, sil)
+		final, streamErr = finalResultWatched(pipe, emit, sil)
 		if streamErr != nil {
 			_, _ = io.Copy(io.Discard, pipe)
 		}
