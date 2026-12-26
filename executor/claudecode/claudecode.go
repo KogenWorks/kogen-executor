@@ -426,6 +426,9 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink
 	if t.Role == executor.RoleShape {
 		env = shapeEnv(env)
 	}
+	if t.Brief.Lean {
+		env = leanEnv(env)
+	}
 	auth, err := a.authStatus(ctx, bin, env)
 	if err != nil {
 		return nil, err
@@ -471,6 +474,13 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink
 	settingsPath, err := a.writeHookFiles(dir, pol)
 	if err != nil {
 		return nil, err
+	}
+	if t.Brief.Lean {
+		settings := hookSettings(a.opts.HookCommand, filepath.Join(dir, "hook-policy.json"))
+		settings["attribution"] = map[string]any{"commit": "", "pr": ""}
+		if err := writePrivate(settingsPath, mustJSON(settings)); err != nil {
+			return nil, executor.Fail(executor.ReasonFailed, "cannot write the hook settings: "+err.Error())
+		}
 	}
 
 	s := &session{

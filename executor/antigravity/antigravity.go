@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -70,13 +71,27 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	args := []string{"--model", s.task.Model, "--effort", s.task.Effort}
 	if stream {
 		args = append(args, "--input-format", "stream-json", "--output-format", "stream-json", "-p=")
+		if s.task.Brief.Lean {
+			args = append(args, "--disable-slash-commands")
+		}
 	} else {
 		args = append(args, "--output-format", "json", "-p="+prompt, "--disable-slash-commands")
 	}
 	if s.conversation != "" {
 		args = append(args, "--conversation", s.conversation)
 	}
-	args = append(args, "--dangerously-skip-permissions", "--settings", `{"agentMode":""}`)
+	settings := `{"agentMode":""}`
+	if s.task.Brief.Lean {
+		agentName, err := ensureLeanAgent(s.task.Home, s.task.Role)
+		if err != nil {
+			return executor.RoundResult{}, executor.Fail(executor.ReasonFailed, "could not write agy agent: "+err.Error())
+		}
+		if agentName != "" {
+			args = append(args, "--agent", agentName)
+		}
+		settings = roundSettings(s.task.Protected)
+	}
+	args = append(args, "--dangerously-skip-permissions", "--settings", settings)
 	if len(s.task.Schema) > 0 {
 		args = append(args, "--json-schema", string(s.task.Schema))
 	}
@@ -88,6 +103,9 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	var pipe io.ReadCloser
 	if stream {
 		text := s.render(s.task.Role, prompt)
+		if s.task.Brief.Lean {
+			text = leanPrompt(s.task.Role, prompt, s.conversation != "")
+		}
 		if len(text) > promptLimit {
 			return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, fmt.Sprintf("agy %s prompt for session %s (%d bytes) exceeds the %d-byte limit", s.task.Role, s.handle.SessionID, len(text), promptLimit))
 		}
@@ -286,4 +304,74 @@ func contextError(ctx context.Context) error {
 		return executor.Fail(executor.ReasonDeadline, "agy deadline passed")
 	}
 	return executor.Fail(executor.ReasonInterrupted, "agy interrupted")
+}
+
+func roundSettings(protected []string) string {
+	var deny []string
+	for _, p := range protected {
+		if p != "" {
+			deny = append(deny, "write_file("+p+")")
+		}
+	}
+	if len(deny) == 0 {
+		return `{"agentMode":""}`
+	}
+	b, _ := json.Marshal(map[string]any{
+		"agentMode":   "",
+		"permissions": map[string]any{"deny": deny},
+	})
+	return string(b)
+}
+
+func ensureLeanAgent(home, role string) (string, error) {
+	if home == "" || (role != executor.RoleBuild && role != executor.RoleReview) {
+		return "", nil
+	}
+	name := "kogen-" + role
+	dir := filepath.Join(home, ".gemini", "config", "agents")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	content := "---\n" +
+		"name: " + name + "\n" +
+		"description: Kogen " + role + " role\n" +
+		"mainAgent: true\n" +
+		"subagent: false\n" +
+		"excludeDefaultComponents: true\n" +
+		"tools:\n" +
+		"  - run_command\n" +
+		"  - read_file\n" +
+		"  - edit_file\n" +
+		"  - write_file\n" +
+		"  - finish\n" +
+		"---\n" +
+		roleConstraints(role) + "\n"
+	path := filepath.Join(dir, name+".md")
+	if existing, err := os.ReadFile(path); err == nil && string(existing) == content {
+		return name, nil
+	}
+	tmp, err := os.CreateTemp(dir, name+".*.tmp")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.WriteString(content); err != nil {
+		tmp.Close()
+		os.Remove(tmpPath)
+		return "", err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		os.Remove(tmpPath)
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpPath)
+		return "", err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		os.Remove(tmpPath)
+		return "", err
+	}
+	return name, nil
 }

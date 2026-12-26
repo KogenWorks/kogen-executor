@@ -210,6 +210,25 @@ func roleRoundArgs(role, schema, sessionID string, n int, model, effort, setting
 	return append(args, "--disallowedTools", wakeupTool, "--json-schema", schema)
 }
 
+func leanRoundArgs(role, schema, sessionID string, n int, model, effort, settingsPath string) []string {
+	args := roundArgs(sessionID, n, model, effort, settingsPath)
+	if n == 1 {
+		args = args[:len(args)-2]
+	}
+	return append(args, "--system-prompt", constraintsFor(role), "--tools", "Bash,Read,Edit,Write", "--disable-slash-commands",
+		"--disallowedTools", wakeupTool, "--json-schema", schema)
+}
+
+func leanEnv(env []string) []string {
+	out := make([]string, 0, len(env)+2)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "CLAUDE_CODE_DISABLE_ATTACHMENTS=") && !strings.HasPrefix(kv, "FORCE_PROMPT_CACHING_5M=") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "CLAUDE_CODE_DISABLE_ATTACHMENTS=1", "FORCE_PROMPT_CACHING_5M=1")
+}
+
 // shapeEnv is env with exactly one GIT_OPTIONAL_LOCKS=0, so Git does not refresh the index
 // during a Shape session.
 func shapeEnv(env []string) []string {

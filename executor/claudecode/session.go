@@ -297,7 +297,11 @@ func (s *session) runRound(ctx context.Context, n int, prompt string, rr *roundR
 		}
 	}()
 
-	args := roleRoundArgs(s.role, s.schema, s.sessionID, n, s.task.Model, s.task.Effort, s.settingsPath)
+	roundArguments := roleRoundArgs
+	if s.task.Brief.Lean {
+		roundArguments = leanRoundArgs
+	}
+	args := roundArguments(s.role, s.schema, s.sessionID, n, s.task.Model, s.task.Effort, s.settingsPath)
 	cmd := exec.Command(s.bin, args...)
 	cmd.Dir = s.root
 	cmd.Env = s.env

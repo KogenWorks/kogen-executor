@@ -19,7 +19,37 @@ const promptLimit = 16 << 20
 func (adapter) FirstPromptLimit(string) int { return promptLimit }
 
 func (a adapter) FirstPromptBytes(role string, b executor.Brief) int {
+	if b.Lean {
+		return len(leanPrompt(role, b.Stable+"\n\n"+b.Dynamic, false))
+	}
 	return len(a.render(role, b.Stable+"\n\n"+b.Dynamic))
+}
+
+const (
+	agyImageReading = "Your read_file tool shows you a PNG or JPEG file as an image. Where the task says that file reading is text-only, or that only view_image delivers pixels, it means Kogen's native tools, not yours. Open a picture with read_file before you say what it shows, and open two pictures one directly after the other before you say that they match. "
+	agySubmission   = "Submit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field."
+)
+
+func roleConstraints(role string) string {
+	head := "You are implementing one requested feature in this Git checkout, the current directory. Kogen will independently run the configured checks, an independent review and the single commit.\n" +
+		"Work only in this checkout. Do not load skills, plugins or files outside it.\n" +
+		"Do not commit, push, switch branches, stash or rewrite Git state.\n" +
+		"Do not edit the protected paths named in the task: edits to them are refused, and any change to them is detected and stops the Build.\n" +
+		"If observed evidence demonstrates that current protected files contradict the approved behavior or contain a fixture defect, report a blocker in the blocker field of your structured final result, with their exact protected paths, a concrete reason and observed command/step/error evidence. Do not change production semantics solely to accommodate a demonstrated bad fixture. Plain blocked text does not stop the Build.\n"
+	if role == executor.RoleReview {
+		head = "You are the independent reviewer of one candidate in this Git checkout, the current directory. Kogen will independently run the configured checks and the single commit.\n" +
+			"Work only in this checkout. Do not load skills, plugins or files outside it.\n" +
+			"You may repair concrete defects within the approved Intent. Do not commit, push, switch branches, stash or rewrite Git state.\n" +
+			"Do not edit the protected paths named in the task: edits to them are refused, and any change to them is detected and stops the Build.\n"
+	}
+	return head + agyImageReading + agySubmission
+}
+
+func leanPrompt(role, prompt string, later bool) string {
+	if later {
+		return "Kogen's independent verification of your previous round:\n\n" + prompt
+	}
+	return roleConstraints(role) + "\n\n" + prompt
 }
 
 func (a adapter) render(role, prompt string) string {
@@ -29,8 +59,8 @@ func (a adapter) render(role, prompt string) string {
 	} else {
 		instructions += "Use built-in file editing tools for permitted changes. Kogen runs the checks. "
 	}
-	instructions += "Your read_file tool shows you a PNG or JPEG file as an image. Where the task says that file reading is text-only, or that only view_image delivers pixels, it means Kogen's native tools, not yours. Open a picture with read_file before you say what it shows, and open two pictures one directly after the other before you say that they match. "
-	instructions += "Submit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field."
+	instructions += agyImageReading
+	instructions += agySubmission
 	return instructions + "\n\n" + prompt + "\n\n" + instructions
 }
 func inputFor(text string) io.Reader {
@@ -133,8 +163,24 @@ func finalResultWatched(src io.Reader, emit executor.Sink, sil *executor.Silence
 			}
 		}
 		step := e.Step
-		if emit != nil && e.Event == "step_update" && step.Kind == "tool" && step.State == "DONE" && step.Tool == "read_file" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte("null"))) && pathParam(step.Info.Params) != "" {
-			emit(map[string]any{"event": "executor_tool", "executor": executor.Antigravity, "name": "Read", "arguments": map[string]any{"file_path": pathParam(step.Info.Params)}, "denied": false, "result_error": false})
+		if emit != nil && e.Event == "step_update" && step.Kind == "tool" && step.State == "DONE" && step.Tool != "" && step.Info.Name == step.Tool {
+			hasErr := len(step.Info.Error) != 0 && !bytes.Equal(step.Info.Error, []byte("null"))
+			switch step.Tool {
+			case "read_file":
+				if !hasErr && pathParam(step.Info.Params) != "" {
+					emit(map[string]any{"event": "executor_tool", "executor": executor.Antigravity, "name": "Read", "arguments": map[string]any{"file_path": pathParam(step.Info.Params)}, "denied": false, "result_error": false})
+				}
+			case "edit_file", "replace_file_content", "multi_replace_file_content":
+				if p := pathParam(step.Info.Params); p != "" {
+					emit(map[string]any{"event": "executor_tool", "executor": executor.Antigravity, "name": "Edit", "arguments": map[string]any{"file_path": p}, "denied": false, "result_error": hasErr})
+				}
+			case "write_file", "write_to_file":
+				if p := pathParam(step.Info.Params); p != "" {
+					emit(map[string]any{"event": "executor_tool", "executor": executor.Antigravity, "name": "Write", "arguments": map[string]any{"file_path": p}, "denied": false, "result_error": hasErr})
+				}
+			case "run_command":
+				emit(map[string]any{"event": "executor_tool", "executor": executor.Antigravity, "name": "Bash", "arguments": map[string]any{"command": toolDetail(step.Info.Params)}, "denied": false, "result_error": hasErr})
+			}
 		}
 		if e.Event == "result" {
 			result = e.Result

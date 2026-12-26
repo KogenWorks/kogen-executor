@@ -123,6 +123,7 @@ func (d Descriptor) For(role string) (RoleCapabilities, bool) {
 type Brief struct {
 	Stable  string `json:"stable"`
 	Dynamic string `json:"dynamic"`
+	Lean    bool   `json:"lean,omitempty"`
 }
 
 // Task is one Build role's work for an executor.
