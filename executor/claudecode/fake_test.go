@@ -577,13 +577,23 @@ func TestConformance(t *testing.T) {
 	conformance.Run(t, &driver{})
 }
 
+// writeExecutable writes an executable file while holding syscall.ForkLock for reading, so that no
+// concurrent fork inherits the open write descriptor and makes running the file fail with "text
+// file busy".
+func writeExecutable(t testing.TB, path string, content []byte, mode os.FileMode) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	if err := os.WriteFile(path, content, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // writeStandIn writes script at path as a stand-in runtime of the pinned size of this platform
 // (sparse padding after the script, which ends with exit), the size the adapter checks before it runs anything.
 func writeStandIn(t testing.TB, path, script string, mode os.FileMode) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(script+"exit\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, path, []byte(script+"exit\n"), 0o700)
 	if want, ok := pinFor(runtime.GOOS, runtime.GOARCH); ok {
 		if err := os.Truncate(path, want.size); err != nil {
 			t.Fatal(err)

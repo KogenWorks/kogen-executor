@@ -2,7 +2,6 @@ package claudecode
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -12,9 +11,7 @@ const preflightLogin = "make a token with `claude setup-token` and save it with 
 func preflightScript(t *testing.T, body string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, p, []byte("#!/bin/sh\n"+body+"\n"), 0o700)
 	return p
 }
 

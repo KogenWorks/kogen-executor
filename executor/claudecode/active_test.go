@@ -32,8 +32,8 @@ func writeVersion(t *testing.T, home, version, answer string) string {
 	}
 	if version == Version {
 		writeStandIn(t, path, script, 0o755)
-	} else if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
+	} else {
+		writeExecutable(t, path, []byte(script), 0o755)
 	}
 	return path
 }
