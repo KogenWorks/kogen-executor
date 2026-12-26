@@ -210,6 +210,43 @@ func roleRoundArgs(role, schema, sessionID string, n int, model, effort, setting
 	return append(args, "--disallowedTools", wakeupTool, "--json-schema", schema)
 }
 
+// leanTools is the fixed tool set for lean Claude Code sessions.
+const leanTools = "Bash,Read,Edit,Write"
+
+// leanRoundArgs is roleRoundArgs for a lean brief: every round passes the role constraints via
+// --system-prompt (with no --append-system-prompt), restricts tools to leanTools, and disables
+// slash commands.
+func leanRoundArgs(role, schema, sessionID string, n int, model, effort, settingsPath string) []string {
+	base := roleRoundArgs(role, schema, sessionID, n, model, effort, settingsPath)
+	args := make([]string, 0, len(base)+5)
+	for i := 0; i < len(base); i++ {
+		if base[i] == "--append-system-prompt" {
+			i++
+			continue
+		}
+		args = append(args, base[i])
+	}
+	return append(args,
+		"--system-prompt", constraintsFor(role),
+		"--tools", leanTools,
+		"--disable-slash-commands",
+	)
+}
+
+// leanEnv is env with CLAUDE_CODE_DISABLE_ATTACHMENTS=1 and FORCE_PROMPT_CACHING_5M=1 set once
+// each, replacing any inherited values.
+func leanEnv(env []string) []string {
+	out := make([]string, 0, len(env)+2)
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		if k == "CLAUDE_CODE_DISABLE_ATTACHMENTS" || k == "FORCE_PROMPT_CACHING_5M" {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "CLAUDE_CODE_DISABLE_ATTACHMENTS=1", "FORCE_PROMPT_CACHING_5M=1")
+}
+
 // shapeEnv is env with exactly one GIT_OPTIONAL_LOCKS=0, so Git does not refresh the index
 // during a Shape session.
 func shapeEnv(env []string) []string {

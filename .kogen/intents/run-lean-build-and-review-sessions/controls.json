@@ -1,0 +1,96 @@
+{
+  "correct": {
+    "files": {
+      "executor/executor.go": {
+        "patch": "--- a/executor/executor.go\n+++ b/executor/executor.go\n@@ -123,6 +123,7 @@\n type Brief struct {\n \tStable  string `json:\"stable\"`\n \tDynamic string `json:\"dynamic\"`\n+\tLean    bool   `json:\"lean,omitempty\"`\n }\n \n // Task is one Build role's work for an executor.\n"
+      },
+      "executor/claudecode/args.go": {
+        "patch": "--- a/executor/claudecode/args.go\n+++ b/executor/claudecode/args.go\n@@ -221,3 +221,39 @@\n \t}\n \treturn append(out, \"GIT_OPTIONAL_LOCKS=0\")\n }\n+\n+const leanTools = \"Bash,Read,Edit,Write\"\n+\n+// leanRoleRoundArgs is roleRoundArgs for a lean brief: every round passes the role text as\n+// --system-prompt (never --append-system-prompt), restricts tools to leanTools and disables\n+// slash commands.\n+func leanRoleRoundArgs(role, schema, sessionID string, n int, model, effort, settingsPath string) []string {\n+\traw := roundArgs(sessionID, n, model, effort, settingsPath)\n+\targs := make([]string, 0, len(raw)+8)\n+\tfor i := 0; i < len(raw); i++ {\n+\t\tif raw[i] == \"--append-system-prompt\" {\n+\t\t\ti++\n+\t\t\tcontinue\n+\t\t}\n+\t\targs = append(args, raw[i])\n+\t}\n+\treturn append(args,\n+\t\t\"--system-prompt\", constraintsFor(role),\n+\t\t\"--tools\", leanTools,\n+\t\t\"--disable-slash-commands\",\n+\t\t\"--disallowedTools\", wakeupTool,\n+\t\t\"--json-schema\", schema,\n+\t)\n+}\n+\n+// leanEnv sets CLAUDE_CODE_DISABLE_ATTACHMENTS=1 and FORCE_PROMPT_CACHING_5M=1 once each.\n+func leanEnv(env []string) []string {\n+\tout := make([]string, 0, len(env)+2)\n+\tfor _, kv := range env {\n+\t\tif strings.HasPrefix(kv, \"CLAUDE_CODE_DISABLE_ATTACHMENTS=\") || strings.HasPrefix(kv, \"FORCE_PROMPT_CACHING_5M=\") {\n+\t\t\tcontinue\n+\t\t}\n+\t\tout = append(out, kv)\n+\t}\n+\treturn append(out, \"CLAUDE_CODE_DISABLE_ATTACHMENTS=1\", \"FORCE_PROMPT_CACHING_5M=1\")\n+}\n"
+      },
+      "executor/claudecode/claudecode.go": {
+        "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -426,6 +426,9 @@\n \tif t.Role == executor.RoleShape {\n \t\tenv = shapeEnv(env)\n \t}\n+\tif t.Brief.Lean {\n+\t\tenv = leanEnv(env)\n+\t}\n \tauth, err := a.authStatus(ctx, bin, env)\n \tif err != nil {\n \t\treturn nil, err\n@@ -468,7 +471,7 @@\n \tif dirInCheckout {\n \t\tpol.ArtifactDir = realDir\n \t}\n-\tsettingsPath, err := a.writeHookFiles(dir, pol)\n+\tsettingsPath, err := a.writeHookFilesFor(dir, pol, t.Brief.Lean)\n \tif err != nil {\n \t\treturn nil, err\n \t}\n@@ -672,6 +675,10 @@\n // writeHookFiles writes into dir the hook policy, the empty hook log the policy names and the\n // --settings file that runs the hooks with that policy. It returns the settings path.\n func (a *adapter) writeHookFiles(dir string, pol policy) (string, error) {\n+\treturn a.writeHookFilesFor(dir, pol, false)\n+}\n+\n+func (a *adapter) writeHookFilesFor(dir string, pol policy, lean bool) (string, error) {\n \tpolicyPath := filepath.Join(dir, \"hook-policy.json\")\n \tsettingsPath := filepath.Join(dir, \"claude-settings.json\")\n \tif err := writePrivate(policyPath, mustJSON(pol)); err != nil {\n@@ -680,7 +687,11 @@\n \tif err := writePrivate(pol.Log, nil); err != nil {\n \t\treturn \"\", executor.Fail(executor.ReasonFailed, \"cannot create the hook log: \"+err.Error())\n \t}\n-\tif err := writePrivate(settingsPath, mustJSON(hookSettings(a.opts.HookCommand, policyPath))); err != nil {\n+\tsettings := hookSettings(a.opts.HookCommand, policyPath)\n+\tif lean {\n+\t\tsettings[\"attribution\"] = map[string]any{\"commit\": \"\", \"pr\": \"\"}\n+\t}\n+\tif err := writePrivate(settingsPath, mustJSON(settings)); err != nil {\n \t\treturn \"\", executor.Fail(executor.ReasonFailed, \"cannot write the hook settings: \"+err.Error())\n \t}\n \treturn settingsPath, nil\n"
+      },
+      "executor/claudecode/session.go": {
+        "patch": "--- a/executor/claudecode/session.go\n+++ b/executor/claudecode/session.go\n@@ -297,7 +297,12 @@\n \t\t}\n \t}()\n \n-\targs := roleRoundArgs(s.role, s.schema, s.sessionID, n, s.task.Model, s.task.Effort, s.settingsPath)\n+\tvar args []string\n+\tif s.task.Brief.Lean {\n+\t\targs = leanRoleRoundArgs(s.role, s.schema, s.sessionID, n, s.task.Model, s.task.Effort, s.settingsPath)\n+\t} else {\n+\t\targs = roleRoundArgs(s.role, s.schema, s.sessionID, n, s.task.Model, s.task.Effort, s.settingsPath)\n+\t}\n \tcmd := exec.Command(s.bin, args...)\n \tcmd.Dir = s.root\n \tcmd.Env = s.env\n"
+      },
+      "executor/antigravity/antigravity.go": {
+        "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -10,6 +10,7 @@\n \t\"io\"\n \t\"os\"\n \t\"os/exec\"\n+\t\"path/filepath\"\n \t\"strings\"\n \t\"sync\"\n \t\"sync/atomic\"\n@@ -70,13 +71,24 @@\n \targs := []string{\"--model\", s.task.Model, \"--effort\", s.task.Effort}\n \tif stream {\n \t\targs = append(args, \"--input-format\", \"stream-json\", \"--output-format\", \"stream-json\", \"-p=\")\n+\t\tif s.task.Brief.Lean {\n+\t\t\targs = append(args, \"--disable-slash-commands\")\n+\t\t}\n \t} else {\n \t\targs = append(args, \"--output-format\", \"json\", \"-p=\"+prompt, \"--disable-slash-commands\")\n \t}\n+\tif s.task.Brief.Lean {\n+\t\tif agentName, ok := leanAgentName(s.task.Role); ok {\n+\t\t\tif err := s.writeLeanAgent(agentName); err != nil {\n+\t\t\t\treturn executor.RoundResult{}, err\n+\t\t\t}\n+\t\t\targs = append(args, \"--agent\", agentName)\n+\t\t}\n+\t}\n \tif s.conversation != \"\" {\n \t\targs = append(args, \"--conversation\", s.conversation)\n \t}\n-\targs = append(args, \"--dangerously-skip-permissions\", \"--settings\", `{\"agentMode\":\"\"}`)\n+\targs = append(args, \"--dangerously-skip-permissions\", \"--settings\", s.roundSettings())\n \tif len(s.task.Schema) > 0 {\n \t\targs = append(args, \"--json-schema\", string(s.task.Schema))\n \t}\n@@ -87,7 +99,16 @@\n \tvar out bytes.Buffer\n \tvar pipe io.ReadCloser\n \tif stream {\n-\t\ttext := s.render(s.task.Role, prompt)\n+\t\tvar text string\n+\t\tif s.task.Brief.Lean {\n+\t\t\tif s.conversation == \"\" {\n+\t\t\t\ttext = s.renderLean(s.task.Role, prompt)\n+\t\t\t} else {\n+\t\t\t\ttext = prompt\n+\t\t\t}\n+\t\t} else {\n+\t\t\ttext = s.render(s.task.Role, prompt)\n+\t\t}\n \t\tif len(text) > promptLimit {\n \t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, fmt.Sprintf(\"agy %s prompt for session %s (%d bytes) exceeds the %d-byte limit\", s.task.Role, s.handle.SessionID, len(text), promptLimit))\n \t\t}\n@@ -287,3 +308,56 @@\n \t}\n \treturn executor.Fail(executor.ReasonInterrupted, \"agy interrupted\")\n }\n+\n+func leanAgentName(role string) (string, bool) {\n+\tswitch role {\n+\tcase executor.RoleBuild:\n+\t\treturn \"kogen-build\", true\n+\tcase executor.RoleReview:\n+\t\treturn \"kogen-review\", true\n+\tdefault:\n+\t\treturn \"\", false\n+\t}\n+}\n+\n+func (s *session) writeLeanAgent(name string) error {\n+\thome := s.task.Home\n+\tif home == \"\" {\n+\t\tvar err error\n+\t\thome, err = os.UserHomeDir()\n+\t\tif err != nil {\n+\t\t\treturn executor.Fail(executor.ReasonFailed, \"cannot locate home directory for lean agy agent: \"+err.Error())\n+\t\t}\n+\t}\n+\tdir := filepath.Join(home, \".gemini\", \"config\", \"agents\")\n+\tif err := os.MkdirAll(dir, 0o755); err != nil {\n+\t\treturn executor.Fail(executor.ReasonFailed, \"cannot create lean agy agent directory: \"+err.Error())\n+\t}\n+\tbody := fmt.Sprintf(\"---\\nname: %s\\ndescription: Lean Kogen %s agent\\nmainAgent: true\\nexcludeDefaultComponents: true\\ntools:\\n  - read_file\\n  - edit_file\\n  - write_file\\n  - run_command\\n  - finish\\n---\\n%s\\n\", name, s.task.Role, roleInstructions(s.task.Role))\n+\tif err := os.WriteFile(filepath.Join(dir, name+\".md\"), []byte(body), 0o600); err != nil {\n+\t\treturn executor.Fail(executor.ReasonFailed, \"cannot write lean agy agent: \"+err.Error())\n+\t}\n+\treturn nil\n+}\n+\n+func (s *session) roundSettings() string {\n+\tif !s.task.Brief.Lean || len(s.task.Protected) == 0 {\n+\t\treturn `{\"agentMode\":\"\"}`\n+\t}\n+\tdeny := make([]string, 0, len(s.task.Protected)*2)\n+\tfor _, p := range s.task.Protected {\n+\t\tp = strings.TrimSpace(p)\n+\t\tif p == \"\" {\n+\t\t\tcontinue\n+\t\t}\n+\t\tdeny = append(deny, \"write_file(\"+p+\")\", \"edit_file(\"+p+\")\")\n+\t}\n+\tif len(deny) == 0 {\n+\t\treturn `{\"agentMode\":\"\"}`\n+\t}\n+\tb, _ := json.Marshal(map[string]any{\n+\t\t\"agentMode\":   \"\",\n+\t\t\"permissions\": map[string]any{\"deny\": deny},\n+\t})\n+\treturn string(b)\n+}\n"
+      },
+      "executor/antigravity/stream.go": {
+        "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -19,10 +19,13 @@\n func (adapter) FirstPromptLimit(string) int { return promptLimit }\n \n func (a adapter) FirstPromptBytes(role string, b executor.Brief) int {\n+\tif b.Lean {\n+\t\treturn len(a.renderLean(role, b.Stable+\"\\n\\n\"+b.Dynamic))\n+\t}\n \treturn len(a.render(role, b.Stable+\"\\n\\n\"+b.Dynamic))\n }\n \n-func (a adapter) render(role, prompt string) string {\n+func roleInstructions(role string) string {\n \tinstructions := \"You are running a headless Kogen task. Work only in this checkout. Do not load skills, plugins or files outside it. \"\n \tif role == executor.RoleShape {\n \t\tinstructions += \"This checkout is read-only for you: do not edit, create or delete any file. \"\n@@ -31,7 +34,16 @@\n \t}\n \tinstructions += \"Your read_file tool shows you a PNG or JPEG file as an image. Where the task says that file reading is text-only, or that only view_image delivers pixels, it means Kogen's native tools, not yours. Open a picture with read_file before you say what it shows, and open two pictures one directly after the other before you say that they match. \"\n \tinstructions += \"Submit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field.\"\n+\treturn instructions\n+}\n+\n+func (a adapter) render(role, prompt string) string {\n+\tinstructions := roleInstructions(role)\n \treturn instructions + \"\\n\\n\" + prompt + \"\\n\\n\" + instructions\n+}\n+\n+func (a adapter) renderLean(role, prompt string) string {\n+\treturn roleInstructions(role) + \"\\n\\n\" + prompt\n }\n func inputFor(text string) io.Reader {\n \tmsg := map[string]any{\"event\": \"user\", \"message\": map[string]string{\"role\": \"user\", \"content\": text}}\n@@ -51,6 +63,40 @@\n \t\t}\n \t}\n \treturn \"\"\n+}\n+\n+// commandParam is a command tool call's command parameter, matched case-insensitively.\n+func commandParam(params map[string]any) string {\n+\tfor _, key := range []string{\"CommandLine\", \"command\"} {\n+\t\tfor k, v := range params {\n+\t\t\tif s, ok := v.(string); ok && s != \"\" && strings.EqualFold(k, key) {\n+\t\t\t\treturn s\n+\t\t\t}\n+\t\t}\n+\t}\n+\treturn \"\"\n+}\n+\n+func toolEvent(tool string, params map[string]any) (string, map[string]any, bool) {\n+\tswitch tool {\n+\tcase \"read_file\":\n+\t\tif p := pathParam(params); p != \"\" {\n+\t\t\treturn \"Read\", map[string]any{\"file_path\": p}, true\n+\t\t}\n+\tcase \"edit_file\":\n+\t\tif p := pathParam(params); p != \"\" {\n+\t\t\treturn \"Edit\", map[string]any{\"file_path\": p}, true\n+\t\t}\n+\tcase \"write_file\":\n+\t\tif p := pathParam(params); p != \"\" {\n+\t\t\treturn \"Write\", map[string]any{\"file_path\": p}, true\n+\t\t}\n+\tcase \"run_command\":\n+\t\tif c := commandParam(params); c != \"\" {\n+\t\t\treturn \"Bash\", map[string]any{\"command\": c}, true\n+\t\t}\n+\t}\n+\treturn \"\", nil, false\n }\n \n // toolDetail is the command or path a tool call was given, bounded on a rune boundary.\n@@ -133,8 +179,10 @@\n \t\t\t}\n \t\t}\n \t\tstep := e.Step\n-\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Tool == \"read_file\" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) && pathParam(step.Info.Params) != \"\" {\n-\t\t\temit(map[string]any{\"event\": \"executor_tool\", \"executor\": executor.Antigravity, \"name\": \"Read\", \"arguments\": map[string]any{\"file_path\": pathParam(step.Info.Params)}, \"denied\": false, \"result_error\": false})\n+\t\tif emit != nil && e.Event == \"step_update\" && step.Kind == \"tool\" && step.State == \"DONE\" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte(\"null\"))) {\n+\t\t\tif name, args, ok := toolEvent(step.Tool, step.Info.Params); ok {\n+\t\t\t\temit(map[string]any{\"event\": \"executor_tool\", \"executor\": executor.Antigravity, \"name\": name, \"arguments\": args, \"denied\": false, \"result_error\": false})\n+\t\t\t}\n \t\t}\n \t\tif e.Event == \"result\" {\n \t\t\tresult = e.Result\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "claudecode-keeps-append-system-prompt",
+      "scenario": "Claude Code lean session uses lean flags, environment, and attribution settings",
+      "step": "Then run-lean-build-and-review-sessions: every Claude Code round passes \"--system-prompt\" with the role constraints and no \"--append-system-prompt\"",
+      "files": {
+        "executor/claudecode/args.go": {
+          "patch": "--- a/executor/claudecode/args.go\n+++ b/executor/claudecode/args.go\n@@ -238,7 +238,7 @@\n \t\targs = append(args, raw[i])\n \t}\n \treturn append(args,\n-\t\t\"--system-prompt\", constraintsFor(role),\n+\t\t\"--append-system-prompt\", constraintsFor(role),\n \t\t\"--tools\", leanTools,\n \t\t\"--disable-slash-commands\",\n \t\t\"--disallowedTools\", wakeupTool,\n"
+        }
+      }
+    },
+    {
+      "name": "claudecode-omits-lean-env",
+      "scenario": "Claude Code lean session uses lean flags, environment, and attribution settings",
+      "step": "And run-lean-build-and-review-sessions: the Claude Code child environment sets \"CLAUDE_CODE_DISABLE_ATTACHMENTS=1\" and \"FORCE_PROMPT_CACHING_5M=1\" once each",
+      "files": {
+        "executor/claudecode/claudecode.go": {
+          "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -426,9 +426,6 @@\n \tif t.Role == executor.RoleShape {\n \t\tenv = shapeEnv(env)\n \t}\n-\tif t.Brief.Lean {\n-\t\tenv = leanEnv(env)\n-\t}\n \tauth, err := a.authStatus(ctx, bin, env)\n \tif err != nil {\n \t\treturn nil, err\n"
+        }
+      }
+    },
+    {
+      "name": "claudecode-omits-attribution",
+      "scenario": "Claude Code lean session uses lean flags, environment, and attribution settings",
+      "step": "And run-lean-build-and-review-sessions: the Claude Code settings file sets empty commit and pull request attribution",
+      "files": {
+        "executor/claudecode/claudecode.go": {
+          "patch": "--- a/executor/claudecode/claudecode.go\n+++ b/executor/claudecode/claudecode.go\n@@ -688,9 +688,6 @@\n \t\treturn \"\", executor.Fail(executor.ReasonFailed, \"cannot create the hook log: \"+err.Error())\n \t}\n \tsettings := hookSettings(a.opts.HookCommand, policyPath)\n-\tif lean {\n-\t\tsettings[\"attribution\"] = map[string]any{\"commit\": \"\", \"pr\": \"\"}\n-\t}\n \tif err := writePrivate(settingsPath, mustJSON(settings)); err != nil {\n \t\treturn \"\", executor.Fail(executor.ReasonFailed, \"cannot write the hook settings: \"+err.Error())\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "non-lean-gets-lean-flags",
+      "scenario": "Non-lean Claude Code and Antigravity sessions stay unchanged",
+      "step": "Then run-lean-build-and-review-sessions: the non-lean Claude Code session keeps its stock flags, environment, and settings",
+      "files": {
+        "executor/claudecode/session.go": {
+          "patch": "--- a/executor/claudecode/session.go\n+++ b/executor/claudecode/session.go\n@@ -298,7 +298,7 @@\n \t}()\n \n \tvar args []string\n-\tif s.task.Brief.Lean {\n+\tif true {\n \t\targs = leanRoleRoundArgs(s.role, s.schema, s.sessionID, n, s.task.Model, s.task.Effort, s.settingsPath)\n \t} else {\n \t\targs = roleRoundArgs(s.role, s.schema, s.sessionID, n, s.task.Model, s.task.Effort, s.settingsPath)\n"
+        }
+      }
+    },
+    {
+      "name": "antigravity-keeps-double-prompt",
+      "scenario": "Antigravity lean session uses named agent, lean prompts, and protected path denials",
+      "step": "And run-lean-build-and-review-sessions: lean Antigravity sends role constraints once in round 1 and only feedback in round 2",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -100,15 +100,7 @@\n \tvar pipe io.ReadCloser\n \tif stream {\n \t\tvar text string\n-\t\tif s.task.Brief.Lean {\n-\t\t\tif s.conversation == \"\" {\n-\t\t\t\ttext = s.renderLean(s.task.Role, prompt)\n-\t\t\t} else {\n-\t\t\t\ttext = prompt\n-\t\t\t}\n-\t\t} else {\n-\t\t\ttext = s.render(s.task.Role, prompt)\n-\t\t}\n+\t\ttext = s.render(s.task.Role, prompt)\n \t\tif len(text) > promptLimit {\n \t\t\treturn executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, fmt.Sprintf(\"agy %s prompt for session %s (%d bytes) exceeds the %d-byte limit\", s.task.Role, s.handle.SessionID, len(text), promptLimit))\n \t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "antigravity-omits-protected-deny",
+      "scenario": "Antigravity lean session uses named agent, lean prompts, and protected path denials",
+      "step": "And run-lean-build-and-review-sessions: lean Antigravity settings deny writes to \".kogen/project.yaml\"",
+      "files": {
+        "executor/antigravity/antigravity.go": {
+          "patch": "--- a/executor/antigravity/antigravity.go\n+++ b/executor/antigravity/antigravity.go\n@@ -341,7 +341,7 @@\n }\n \n func (s *session) roundSettings() string {\n-\tif !s.task.Brief.Lean || len(s.task.Protected) == 0 {\n+\tif true {\n \t\treturn `{\"agentMode\":\"\"}`\n \t}\n \tdeny := make([]string, 0, len(s.task.Protected)*2)\n"
+        }
+      }
+    },
+    {
+      "name": "antigravity-omits-edit-write-bash-events",
+      "scenario": "Antigravity emits tool events for edit, write, and command calls",
+      "step": "Then run-lean-build-and-review-sessions: Antigravity emits executor_tool events for \"Read\", \"Edit\", \"Write\", and \"Bash\"",
+      "files": {
+        "executor/antigravity/stream.go": {
+          "patch": "--- a/executor/antigravity/stream.go\n+++ b/executor/antigravity/stream.go\n@@ -82,18 +82,6 @@\n \tcase \"read_file\":\n \t\tif p := pathParam(params); p != \"\" {\n \t\t\treturn \"Read\", map[string]any{\"file_path\": p}, true\n-\t\t}\n-\tcase \"edit_file\":\n-\t\tif p := pathParam(params); p != \"\" {\n-\t\t\treturn \"Edit\", map[string]any{\"file_path\": p}, true\n-\t\t}\n-\tcase \"write_file\":\n-\t\tif p := pathParam(params); p != \"\" {\n-\t\t\treturn \"Write\", map[string]any{\"file_path\": p}, true\n-\t\t}\n-\tcase \"run_command\":\n-\t\tif c := commandParam(params); c != \"\" {\n-\t\t\treturn \"Bash\", map[string]any{\"command\": c}, true\n \t\t}\n \t}\n \treturn \"\", nil, false\n"
+        }
+      }
+    }
+  ]
+}

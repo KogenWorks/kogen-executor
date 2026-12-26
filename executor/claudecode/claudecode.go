@@ -426,6 +426,9 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink
 	if t.Role == executor.RoleShape {
 		env = shapeEnv(env)
 	}
+	if t.Brief.Lean {
+		env = leanEnv(env)
+	}
 	auth, err := a.authStatus(ctx, bin, env)
 	if err != nil {
 		return nil, err
@@ -468,7 +471,7 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink
 	if dirInCheckout {
 		pol.ArtifactDir = realDir
 	}
-	settingsPath, err := a.writeHookFiles(dir, pol)
+	settingsPath, err := a.writeSessionHookFiles(dir, pol, t.Brief.Lean)
 	if err != nil {
 		return nil, err
 	}
@@ -672,6 +675,10 @@ func unreadableStatusDetail(redacted string) string {
 // writeHookFiles writes into dir the hook policy, the empty hook log the policy names and the
 // --settings file that runs the hooks with that policy. It returns the settings path.
 func (a *adapter) writeHookFiles(dir string, pol policy) (string, error) {
+	return a.writeSessionHookFiles(dir, pol, false)
+}
+
+func (a *adapter) writeSessionHookFiles(dir string, pol policy, lean bool) (string, error) {
 	policyPath := filepath.Join(dir, "hook-policy.json")
 	settingsPath := filepath.Join(dir, "claude-settings.json")
 	if err := writePrivate(policyPath, mustJSON(pol)); err != nil {
@@ -680,7 +687,11 @@ func (a *adapter) writeHookFiles(dir string, pol policy) (string, error) {
 	if err := writePrivate(pol.Log, nil); err != nil {
 		return "", executor.Fail(executor.ReasonFailed, "cannot create the hook log: "+err.Error())
 	}
-	if err := writePrivate(settingsPath, mustJSON(hookSettings(a.opts.HookCommand, policyPath))); err != nil {
+	settings := hookSettings(a.opts.HookCommand, policyPath)
+	if lean {
+		settings["attribution"] = map[string]any{"commit": "", "pr": ""}
+	}
+	if err := writePrivate(settingsPath, mustJSON(settings)); err != nil {
 		return "", executor.Fail(executor.ReasonFailed, "cannot write the hook settings: "+err.Error())
 	}
 	return settingsPath, nil

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +27,7 @@ type session struct {
 	adapter
 	emit         executor.Sink
 	conversation string
+	agent        string
 	totals       counters
 	task         executor.Task
 	handle       executor.Handle
@@ -46,11 +48,19 @@ func (adapter) Describe() executor.Descriptor {
 }
 func (a adapter) Start(ctx context.Context, task executor.Task, emit executor.Sink) (executor.Session, error) {
 	d := a.Describe()
+	var agentName string
+	if task.Brief.Lean {
+		var err error
+		agentName, err = writeLeanAgent(task.Home, task.Role)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// The executor session exists before the first prompt. agy assigns the
 	// provider conversation ID only after completing that prompt.
 	var id [16]byte
 	rand.Read(id[:])
-	return &session{adapter: a, task: task, emit: emit, handle: executor.Handle{SessionID: "agy-" + hex.EncodeToString(id[:]), Executor: executor.Antigravity, Role: task.Role, Version: d.Version, Resume: executor.ResumeNone}}, nil
+	return &session{adapter: a, task: task, emit: emit, agent: agentName, handle: executor.Handle{SessionID: "agy-" + hex.EncodeToString(id[:]), Executor: executor.Antigravity, Role: task.Role, Version: d.Version, Resume: executor.ResumeNone}}, nil
 }
 func (s *session) Handle() executor.Handle { return s.handle }
 func (s *session) Close() error            { return nil }
@@ -70,13 +80,19 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	args := []string{"--model", s.task.Model, "--effort", s.task.Effort}
 	if stream {
 		args = append(args, "--input-format", "stream-json", "--output-format", "stream-json", "-p=")
+		if s.task.Brief.Lean {
+			args = append(args, "--disable-slash-commands")
+		}
 	} else {
 		args = append(args, "--output-format", "json", "-p="+prompt, "--disable-slash-commands")
+	}
+	if s.agent != "" {
+		args = append(args, "--agent", s.agent)
 	}
 	if s.conversation != "" {
 		args = append(args, "--conversation", s.conversation)
 	}
-	args = append(args, "--dangerously-skip-permissions", "--settings", `{"agentMode":""}`)
+	args = append(args, "--dangerously-skip-permissions", "--settings", roundSettings(s.task.Brief.Lean, s.task.Protected))
 	if len(s.task.Schema) > 0 {
 		args = append(args, "--json-schema", string(s.task.Schema))
 	}
@@ -87,7 +103,16 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	var out bytes.Buffer
 	var pipe io.ReadCloser
 	if stream {
-		text := s.render(s.task.Role, prompt)
+		var text string
+		if s.task.Brief.Lean {
+			if s.conversation == "" {
+				text = roleInstructions(s.task.Role) + "\n\n" + prompt
+			} else {
+				text = prompt
+			}
+		} else {
+			text = s.render(s.task.Role, prompt)
+		}
 		if len(text) > promptLimit {
 			return executor.RoundResult{}, executor.Fail(executor.ReasonProtocol, fmt.Sprintf("agy %s prompt for session %s (%d bytes) exceeds the %d-byte limit", s.task.Role, s.handle.SessionID, len(text), promptLimit))
 		}
@@ -286,4 +311,73 @@ func contextError(ctx context.Context) error {
 		return executor.Fail(executor.ReasonDeadline, "agy deadline passed")
 	}
 	return executor.Fail(executor.ReasonInterrupted, "agy interrupted")
+}
+
+func leanAgentName(role string) string {
+	switch role {
+	case executor.RoleBuild:
+		return "kogen-build"
+	case executor.RoleReview:
+		return "kogen-review"
+	default:
+		return ""
+	}
+}
+
+func writeLeanAgent(home, role string) (string, error) {
+	name := leanAgentName(role)
+	if name == "" {
+		return "", nil
+	}
+	if home == "" {
+		var err error
+		home, err = os.UserHomeDir()
+		if err != nil {
+			return "", executor.Fail(executor.ReasonFailed, "cannot locate home directory for lean agent: "+err.Error())
+		}
+	}
+	dir := filepath.Join(home, ".gemini", "config", "agents")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", executor.Fail(executor.ReasonFailed, "cannot create lean agent directory: "+err.Error())
+	}
+	content := "---\n" +
+		"name: " + name + "\n" +
+		"description: Lean Kogen " + role + " agent\n" +
+		"tools:\n" +
+		"  - read_file\n" +
+		"  - edit_file\n" +
+		"  - write_file\n" +
+		"  - run_command\n" +
+		"  - finish\n" +
+		"---\n\n" +
+		roleInstructions(role) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, name+".md"), []byte(content), 0o600); err != nil {
+		return "", executor.Fail(executor.ReasonFailed, "cannot write lean agent file: "+err.Error())
+	}
+	return name, nil
+}
+
+func roundSettings(lean bool, protected []string) string {
+	if !lean {
+		return `{"agentMode":""}`
+	}
+	var deny []string
+	for _, p := range protected {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		p = filepath.ToSlash(filepath.Clean(p))
+		deny = append(deny, "write_file("+p+")", "edit_file("+p+")")
+	}
+	if len(deny) == 0 {
+		return `{"agentMode":""}`
+	}
+	b, _ := json.Marshal(map[string]any{
+		"agentMode": "",
+		"permissions": map[string]any{
+			"deny": deny,
+		},
+	})
+	return string(b)
 }

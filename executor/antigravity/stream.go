@@ -19,10 +19,14 @@ const promptLimit = 16 << 20
 func (adapter) FirstPromptLimit(string) int { return promptLimit }
 
 func (a adapter) FirstPromptBytes(role string, b executor.Brief) int {
-	return len(a.render(role, b.Stable+"\n\n"+b.Dynamic))
+	prompt := b.Stable + "\n\n" + b.Dynamic
+	if b.Lean {
+		return len(roleInstructions(role)) + len("\n\n") + len(prompt)
+	}
+	return len(a.render(role, prompt))
 }
 
-func (a adapter) render(role, prompt string) string {
+func roleInstructions(role string) string {
 	instructions := "You are running a headless Kogen task. Work only in this checkout. Do not load skills, plugins or files outside it. "
 	if role == executor.RoleShape {
 		instructions += "This checkout is read-only for you: do not edit, create or delete any file. "
@@ -31,6 +35,11 @@ func (a adapter) render(role, prompt string) string {
 	}
 	instructions += "Your read_file tool shows you a PNG or JPEG file as an image. Where the task says that file reading is text-only, or that only view_image delivers pixels, it means Kogen's native tools, not yours. Open a picture with read_file before you say what it shows, and open two pictures one directly after the other before you say that they match. "
 	instructions += "Submit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field."
+	return instructions
+}
+
+func (a adapter) render(role, prompt string) string {
+	instructions := roleInstructions(role)
 	return instructions + "\n\n" + prompt + "\n\n" + instructions
 }
 func inputFor(text string) io.Reader {
@@ -51,6 +60,40 @@ func pathParam(params map[string]any) string {
 		}
 	}
 	return ""
+}
+
+// commandParam is a tool call's command parameter, matched case-insensitively.
+func commandParam(params map[string]any) string {
+	for _, key := range []string{"CommandLine", "command"} {
+		for k, v := range params {
+			if s, ok := v.(string); ok && s != "" && strings.EqualFold(k, key) {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+func toolEvent(tool string, params map[string]any) (string, map[string]any, bool) {
+	switch tool {
+	case "read_file":
+		if p := pathParam(params); p != "" {
+			return "Read", map[string]any{"file_path": p}, true
+		}
+	case "edit_file":
+		if p := pathParam(params); p != "" {
+			return "Edit", map[string]any{"file_path": p}, true
+		}
+	case "write_file":
+		if p := pathParam(params); p != "" {
+			return "Write", map[string]any{"file_path": p}, true
+		}
+	case "run_command":
+		if c := commandParam(params); c != "" {
+			return "Bash", map[string]any{"command": c}, true
+		}
+	}
+	return "", nil, false
 }
 
 // toolDetail is the command or path a tool call was given, bounded on a rune boundary.
@@ -133,8 +176,10 @@ func finalResultWatched(src io.Reader, emit executor.Sink, sil *executor.Silence
 			}
 		}
 		step := e.Step
-		if emit != nil && e.Event == "step_update" && step.Kind == "tool" && step.State == "DONE" && step.Tool == "read_file" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte("null"))) && pathParam(step.Info.Params) != "" {
-			emit(map[string]any{"event": "executor_tool", "executor": executor.Antigravity, "name": "Read", "arguments": map[string]any{"file_path": pathParam(step.Info.Params)}, "denied": false, "result_error": false})
+		if emit != nil && e.Event == "step_update" && step.Kind == "tool" && step.State == "DONE" && step.Info.Name == step.Tool && (len(step.Info.Error) == 0 || bytes.Equal(step.Info.Error, []byte("null"))) {
+			if name, args, ok := toolEvent(step.Tool, step.Info.Params); ok {
+				emit(map[string]any{"event": "executor_tool", "executor": executor.Antigravity, "name": name, "arguments": args, "denied": false, "result_error": false})
+			}
 		}
 		if e.Event == "result" {
 			result = e.Result
