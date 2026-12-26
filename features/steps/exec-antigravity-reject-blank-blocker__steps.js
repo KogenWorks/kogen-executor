@@ -43,21 +43,21 @@ if (require.main === module) {
   const mode = process.argv[2];
   const valid = {paths: ['x', ' y '], reason: ' locked ', evidence: 'change required'};
   const claims = [{...valid, paths: []}, valid];
-  const expected = [{class: 'executor', reason: 'protocol', detail: 'invalid agy blocker'}, {ending: 'blocker', blocker: valid}];
+  const expected = [{ending: 'blocker', blocker: {...valid, paths: []}}, {ending: 'blocker', blocker: valid}];
   const observed = observe(claims);
   verify(observed, claims, expected);
   if (mode === 'good') {
     console.log('observer accepted the real protocol error and valid claim');
   } else {
     assert.equal(mode, 'bad');
-    const [failure, success] = observed.outcomes;
+    const [empty, success] = observed.outcomes;
     const corruptions = [
-      [{...failure, class: 'other'}, success],
-      [{...failure, reason: 'failed'}, success],
-      [{...failure, detail: 'other'}, success],
-      [failure, {...success, ending: 'finish'}],
-      [failure, {...success, blocker: null}],
-      [failure, {...success, blocker: {...valid, paths: [' y ', 'x']}}],
+      [{...empty, ending: 'finish'}, success],
+      [{...empty, blocker: null}, success],
+      [{...empty, blocker: {...empty.blocker, paths: null}}, success],
+      [empty, {...success, ending: 'finish'}],
+      [empty, {...success, blocker: null}],
+      [empty, {...success, blocker: {...valid, paths: [' y ', 'x']}}],
     ];
     for (const outcomes of corruptions) {
       assert.throws(() => verify({...observed, outcomes}, claims, expected), {name: 'AssertionError'});

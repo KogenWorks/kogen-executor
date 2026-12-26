@@ -38,24 +38,22 @@ func TestSubmission(t *testing.T) {
 }
 
 func TestSubmissionBuildValidation(t *testing.T) {
-	cases := []struct{ name, object, detail string }{
-		{"unknown key", `{"summary":"done","extra_field":123}`, ""},
-		{"case sensitive key", `{"Summary":"done"}`, ""},
-		{"combined defect", `{"blocker":{"paths":["a.go","a.go"],"reason":"blocked","evidence":"err"},"extra_field":123}`, "invalid agy blocker"},
-		{"number", `{"summary":123}`, ""},
-		{"boolean", `{"summary":false}`, ""},
-		{"array", `{"summary":[]}`, ""},
-		{"object", `{"summary":{}}`, ""},
-		{"duplicate", `{"blocker":{"paths":["a.go","a.go"],"reason":"blocked","evidence":"err"}}`, "invalid agy blocker"},
-		{"decoded nonadjacent duplicate", `{"blocker":{"paths":["a.go","b.go","\u0061.go"],"reason":"blocked","evidence":"err"}}`, "invalid agy blocker"},
+	cases := []struct{ name, object string }{
+		{"unknown key", `{"summary":"done","extra_field":123}`},
+		{"case sensitive key", `{"Summary":"done"}`},
+		{"combined defect", `{"blocker":{"paths":["a.go","a.go"],"reason":"blocked","evidence":"err"},"extra_field":123}`},
+		{"number", `{"summary":123}`},
+		{"boolean", `{"summary":false}`},
+		{"array", `{"summary":[]}`},
+		{"object", `{"summary":{}}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := session{task: executor.Task{Role: executor.RoleBuild}}
 			_, err := s.submission([]byte(`{"status":"SUCCESS","conversation_id":"one","structured_output":` + tc.object + `}`))
 			e, ok := sys.AsError(err)
-			if !ok || e.Reason != executor.ReasonProtocol || (tc.detail != "" && e.Detail != tc.detail) {
-				t.Fatalf("error got %v, want protocol detail %q", err, tc.detail)
+			if !ok || e.Reason != executor.ReasonProtocol || e.Detail != "invalid agy build submission" {
+				t.Fatalf("error got %v, want protocol: invalid agy build submission", err)
 			}
 		})
 	}
@@ -88,20 +86,36 @@ func TestSubmissionBuildValid(t *testing.T) {
 	}
 }
 
-func TestSubmissionBlankBlocker(t *testing.T) {
-	cases := []struct{ name, claim string }{
-		{"empty path", `{"paths":["x",""],"reason":"locked","evidence":"change required"}`},
-		{"whitespace path", `{"paths":["x"," \t\u00a0"],"reason":"locked","evidence":"change required"}`},
-		{"whitespace reason", `{"paths":["x"],"reason":"   ","evidence":"change required"}`},
-		{"whitespace evidence", `{"paths":["x"],"reason":"locked","evidence":"\t\n"}`},
+func TestSubmissionBuildBlockerPassesToBuild(t *testing.T) {
+	claim := func(reason, evidence string, paths ...string) executor.BlockerClaim {
+		return executor.BlockerClaim{Paths: paths, Reason: reason, Evidence: evidence}
+	}
+	cases := []struct {
+		name, object string
+		want         executor.BlockerClaim
+	}{
+		{"empty placeholder", `{"summary":"finished edits","blocker":{"paths":[],"reason":"","evidence":""}}`, executor.BlockerClaim{Paths: []string{}}},
+		{"empty path", `{"blocker":{"paths":["pkg/demo.go",""],"reason":"locked","evidence":"err"}}`, claim("locked", "err", "pkg/demo.go", "")},
+		{"whitespace path", `{"blocker":{"paths":["pkg/demo.go"," \t\u00a0"],"reason":"locked","evidence":"err"}}`, claim("locked", "err", "pkg/demo.go", " \t\u00a0")},
+		{"whitespace reason", `{"blocker":{"paths":["pkg/demo.go"],"reason":"   ","evidence":"err"}}`, claim("   ", "err", "pkg/demo.go")},
+		{"whitespace evidence", `{"blocker":{"paths":["pkg/demo.go"],"reason":"locked","evidence":"\t\n"}}`, claim("locked", "\t\n", "pkg/demo.go")},
+		{"adjacent duplicate", `{"blocker":{"paths":["pkg/demo.go","pkg/demo.go"],"reason":"locked","evidence":"err"}}`, claim("locked", "err", "pkg/demo.go", "pkg/demo.go")},
+		{"nonadjacent escaped repeat", `{"blocker":{"paths":["a.go","b.go","\u0061.go"],"reason":"locked","evidence":"err"}}`, claim("locked", "err", "a.go", "b.go", "a.go")},
+		{"extra key", `{"blocker":{"paths":["a.go"],"reason":"locked","evidence":"err","note":"x"}}`, executor.BlockerClaim{}},
+		{"missing evidence", `{"blocker":{"paths":["a.go"],"reason":"locked"}}`, executor.BlockerClaim{}},
+		{"string paths", `{"blocker":{"paths":"a.go","reason":"locked","evidence":"err"}}`, executor.BlockerClaim{}},
+		{"non-object", `{"blocker":"none"}`, executor.BlockerClaim{}},
+		{"valid", `{"blocker":{"paths":["pkg/b.go","pkg/a.go"," pkg/a.go "],"reason":" fixture conflict ","evidence":"check exited 1"}}`, claim(" fixture conflict ", "check exited 1", "pkg/b.go", "pkg/a.go", " pkg/a.go ")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := session{task: executor.Task{Role: executor.RoleBuild}}
-			_, err := s.submission([]byte(`{"status":"SUCCESS","conversation_id":"one","structured_output":{"blocker":` + tc.claim + `}}`))
-			e, ok := sys.AsError(err)
-			if !ok || e.Reason != executor.ReasonProtocol || e.Detail != "invalid agy blocker" {
-				t.Fatalf("error got %v, want protocol: invalid agy blocker", err)
+			r, err := s.submission([]byte(`{"status":"SUCCESS","conversation_id":"one","structured_output":` + tc.object + `,"usage":{"input_tokens":30}}`))
+			if err != nil || r.Ending != executor.EndBlocker || r.Structured != nil || !reflect.DeepEqual(r.Blocker, &tc.want) {
+				t.Fatalf("got %+v blocker %#v %v, want ending blocker %#v and no structured output", r, r.Blocker, err, tc.want)
+			}
+			if s.conversation != "one" || s.totals.Input == nil || *s.totals.Input != 30 {
+				t.Fatalf("state got %q %+v, want conversation one and 30 input tokens", s.conversation, s.totals)
 			}
 		})
 	}

@@ -52,7 +52,7 @@ function mismatches(rows, actual) {
 if (require.main === module) {
   const claim = '{"paths":["b.go","a.go"],"reason":"blocked","evidence":"err"}';
   const rows = [
-    {case: 'protocol', role: 'build', structured_output: '{"blocker":{"paths":[],"reason":"blocked","evidence":"err"}}', want: '{"class":"executor","reason":"protocol","detail":"invalid agy blocker"}'},
+    {case: 'protocol', role: 'build', structured_output: '{"summary":"done","extra_field":123}', want: '{"class":"executor","reason":"protocol","detail":"invalid agy build submission"}'},
     {case: 'finish', role: 'build', structured_output: '{"summary":"done"}', want: '{"ending":"finish","blocker":null,"structured":null}'},
     {case: 'blocker', role: 'build', structured_output: `{"blocker":${claim}}`, want: `{"ending":"blocker","blocker":${claim},"structured":null}`},
     {case: 'passthrough', role: 'review', structured_output: '{"verdict":"approve"}', want: '{"ending":"finish","blocker":null,"structured":{"verdict":"approve"}}'},

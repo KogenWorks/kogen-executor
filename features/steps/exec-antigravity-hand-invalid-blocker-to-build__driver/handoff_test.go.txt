@@ -1,0 +1,45 @@
+package antigravity
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-loop/sys"
+)
+
+func TestInvalidBlockerHandoffAcceptance(t *testing.T) {
+	var inputs []struct {
+		Role   string
+		Ending string
+		Object json.RawMessage
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("AGY_HANDOFF_INPUTS")), &inputs); err != nil {
+		t.Fatalf("TestInvalidBlockerHandoffAcceptance inputs got %v, want JSON rows", err)
+	}
+	outcomes := make([]map[string]any, 0, len(inputs))
+	for _, input := range inputs {
+		ending, err := json.Marshal(input.Ending)
+		if err != nil {
+			t.Fatalf("TestInvalidBlockerHandoffAcceptance ending got %v, want JSON string", err)
+		}
+		s := session{task: executor.Task{Role: input.Role}}
+		payload := `{"status":"SUCCESS","conversation_id":"one","ending":` + string(ending) + `,"structured_output":` + string(input.Object) +
+			`,"usage":{"input_tokens":42,"output_tokens":9,"cache_read_tokens":81,"thinking_tokens":3}}`
+		r, err := s.submission([]byte(payload))
+		outcome := map[string]any{"ending": r.Ending, "blocker": r.Blocker, "structured": r.Structured}
+		if e, ok := sys.AsError(err); ok {
+			outcome = map[string]any{"class": e.Class, "reason": e.Reason, "detail": e.Detail}
+		} else if err != nil {
+			outcome = map[string]any{"unexpectedError": err.Error()}
+		}
+		outcomes = append(outcomes, map[string]any{"result": outcome, "conversation": s.conversation, "totals": s.totals})
+	}
+	encoded, err := json.Marshal(outcomes)
+	if err != nil {
+		t.Fatalf("TestInvalidBlockerHandoffAcceptance output got %v, want JSON outcomes", err)
+	}
+	fmt.Printf("AGY_HANDOFF_OUTCOMES %s\n", encoded)
+}

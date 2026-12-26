@@ -1,7 +1,6 @@
 package antigravity
 
 import (
-	"bytes"
 	"encoding/json"
 	"strings"
 	"unicode"
@@ -22,6 +21,17 @@ func delta(total, previous *int) *int {
 	}
 	n := *total - *previous
 	return &n
+}
+
+// decodeBlocker types a Build blocker claim. Anything but exactly the three typed fields
+// (paths, reason, evidence) is an empty claim, which Kogen refuses.
+func decodeBlocker(raw json.RawMessage) *executor.BlockerClaim {
+	var keys map[string]json.RawMessage
+	var b executor.BlockerClaim
+	if json.Unmarshal(raw, &keys) != nil || len(keys) != 3 || keys["paths"] == nil || keys["reason"] == nil || keys["evidence"] == nil || json.Unmarshal(raw, &b) != nil {
+		return &executor.BlockerClaim{}
+	}
+	return &b
 }
 
 // unfinished is the failure detail of a result whose status is not SUCCESS; Round adds its cause.
@@ -79,21 +89,8 @@ func (s *session) submission(data []byte) (executor.RoundResult, error) {
 	}
 	if s.task.Role == executor.RoleBuild {
 		if raw, ok := obj["blocker"]; ok && string(raw) != "null" {
-			var b executor.BlockerClaim
-			d := json.NewDecoder(bytes.NewReader(raw))
-			d.DisallowUnknownFields()
-			if d.Decode(&b) != nil || len(b.Paths) == 0 || strings.TrimSpace(b.Reason) == "" || strings.TrimSpace(b.Evidence) == "" {
-				return r, executor.Fail(executor.ReasonProtocol, "invalid agy blocker")
-			}
-			seen := make(map[string]bool)
-			for _, path := range b.Paths {
-				if strings.TrimSpace(path) == "" || seen[path] {
-					return r, executor.Fail(executor.ReasonProtocol, "invalid agy blocker")
-				}
-				seen[path] = true
-			}
 			r.Ending = executor.EndBlocker
-			r.Blocker = &b
+			r.Blocker = decodeBlocker(raw)
 		}
 		for key := range obj {
 			if key != "summary" && key != "blocker" {
