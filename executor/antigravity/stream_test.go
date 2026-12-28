@@ -220,6 +220,8 @@ echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"one","st
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
+			home := t.TempDir()
+			t.Setenv("HOME", home)
 			brief := executor.Brief{Stable: "Stäble brief ✓", Dynamic: "Dynämic files"}
 			size := adapter{}.FirstPromptBytes(tc.role, brief)
 			s, err := New().Start(context.Background(), executor.Task{Role: tc.role, Root: root, Schema: json.RawMessage(`{"type":"object"}`), Brief: brief}, nil)
@@ -241,15 +243,22 @@ echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"one","st
 				t.Fatalf("unmarshal stdin got %v, want valid JSON", err)
 			}
 			sent := v.Message.Content
+			if size != len(sent) {
+				t.Fatalf("FirstPromptBytes got %d, want %d", size, len(sent))
+			}
+			if tc.role != executor.RoleShape {
+				agent, err := os.ReadFile(filepath.Join(home, ".gemini", "config", "agents", "kogen-"+tc.role+".md"))
+				if err != nil {
+					t.Fatalf("read agent file got %v, want nil", err)
+				}
+				sent = string(agent)
+			}
 			if !strings.Contains(sent, imageReading) {
 				t.Fatalf("prompt got %q, want it to contain %q", sent, imageReading)
 			}
 			at := strings.LastIndex(sent, "Submit the requested fields directly")
 			if at < 0 || !strings.HasSuffix(sent[:at], imageReading+" ") {
 				t.Fatalf("prompt got %q, want the image reading text and one space directly before the last submission sentence", sent)
-			}
-			if size != len(sent) {
-				t.Fatalf("FirstPromptBytes got %d, want %d", size, len(sent))
 			}
 		})
 	}
@@ -285,8 +294,12 @@ exit 9
 				t.Fatalf("FirstPromptLimit(%q) got %d, want %d", tc.role, got, 16<<20)
 			}
 			b := executor.Brief{Stable: "α", Dynamic: "β"}
+			t.Setenv("HOME", t.TempDir())
 			b.Dynamic += strings.Repeat("x", promptLimit-a.FirstPromptBytes(tc.role, b))
-			rendered := a.render(tc.role, b.Stable+"\n\n"+b.Dynamic)
+			rendered := b.Stable + "\n\n" + b.Dynamic
+			if tc.role == executor.RoleShape {
+				rendered = a.render(tc.role, rendered)
+			}
 			if a.FirstPromptBytes(tc.role, b) != len(rendered) || len(rendered) != a.FirstPromptLimit(tc.role) {
 				t.Fatalf("size got FirstPromptBytes=%d rendered=%d, want %d", a.FirstPromptBytes(tc.role, b), len(rendered), a.FirstPromptLimit(tc.role))
 			}

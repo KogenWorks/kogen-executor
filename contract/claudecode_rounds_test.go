@@ -36,7 +36,10 @@ func TestFirstPromptLayout(t *testing.T) {
 				t.Fatalf("Round: %v", err)
 			}
 			brief := executor.Brief{Stable: "STABLE authority\n", Dynamic: "dynamic evidence"}
-			want := c.constraints + "\n\n" + brief.Stable + "\n\n" + brief.Dynamic
+			want := brief.Stable + "\n\n" + brief.Dynamic
+			if c.role != executor.RoleBuild {
+				want = c.constraints + "\n\n" + want
+			}
 			eq(t, "first prompt bytes on stdin for "+c.role+" ("+c.consumer+")", r.fake.prompt(t, 1), want)
 			sizer, ok := r.ex.(executor.PromptSizer)
 			if !ok {

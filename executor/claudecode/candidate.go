@@ -122,7 +122,7 @@ func (a *adapter) testCandidate(ctx context.Context, bin string) (string, error)
 	}
 	protected := []string{filepath.Base(calls[2].path)}
 	pol := policy{Root: root, Protected: protected, Log: filepath.Join(dir, "hook-log.jsonl"), Nonce: nonce, ProtectedIDs: protectedIDs(root, protected)}
-	settingsPath, err := a.writeHookFiles(dir, pol)
+	settingsPath, err := a.writeSessionHookFiles(dir, pol, true)
 	if err != nil {
 		return "", err
 	}
@@ -136,11 +136,11 @@ func (a *adapter) testCandidate(ctx context.Context, bin string) (string, error)
 	go server.Serve(listener)
 	defer server.Close()
 
-	env := append(childEnv(a.opts.Env, home, "", config),
+	env := append(leanEnv(childEnv(a.opts.Env, home, "", config)),
 		"ANTHROPIC_BASE_URL=http://"+listener.Addr().String(), "ANTHROPIC_AUTH_TOKEN="+token,
 		// An inherited proxy must not stand between the candidate and the service.
 		"NO_PROXY=127.0.0.1", "no_proxy=127.0.0.1")
-	args := roleRoundArgs(executor.RoleBuild, `{"type":"object"}`, sessionID, 1, "", "", settingsPath)
+	args := leanRoundArgs(executor.RoleBuild, `{"type":"object"}`, sessionID, 1, "", "", settingsPath)
 	limited, cancel := context.WithTimeout(ctx, candidateTimeout)
 	defer cancel()
 	_, end, stderr, stopped := a.runChildIn(limited, root, strings.NewReader("Make the file changes you are asked for, then stop.\n"), bin, env, "", args...)

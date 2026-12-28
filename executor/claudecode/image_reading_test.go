@@ -33,13 +33,17 @@ func TestImageReadingTextByRole(t *testing.T) {
 			if _, err := s.Round(context.Background(), executor.Input{}); err != nil {
 				t.Fatalf("round: %v", err)
 			}
+			flag := "--append-system-prompt"
+			if tc.role == executor.RoleBuild {
+				flag = "--system-prompt"
+			}
 			prompt := string(h.f.prompt(1))
-			if !strings.Contains(prompt, want) {
+			if tc.role != executor.RoleBuild && !strings.Contains(prompt, want) {
 				t.Errorf("%s stdin prompt missing image reading text: got %q, want substring %q", tc.role, prompt, want)
 			}
-			sys := argAfter(h.f.argv(1), "--append-system-prompt")
+			sys := argAfter(h.f.argv(1), flag)
 			if !strings.Contains(sys, want) {
-				t.Errorf("%s --append-system-prompt missing image reading text: got %q, want substring %q", tc.role, sys, want)
+				t.Errorf("%s %s missing image reading text: got %q, want substring %q", tc.role, flag, sys, want)
 			}
 		})
 	}

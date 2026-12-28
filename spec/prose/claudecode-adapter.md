@@ -7,7 +7,7 @@
 
 ## Role framing, targets, continuation, and lean sessions
 - Round 1 passes `--session-id`, `--json-schema`, `--disallowedTools ScheduleWakeup`, and role constraints naming `6 rounds`, `150 turns`, and `target` without `--max-turns`; later rounds pass `--resume`; `FirstPromptBytes` equals the exact stdin prompt length of round 1.
-- With `Brief.Lean` true, rounds pass `--system-prompt` (with no `--append-system-prompt`), `--tools Bash,Read,Edit,Write`, `--disable-slash-commands`, `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, `FORCE_PROMPT_CACHING_5M=1`, and empty attribution in settings.
+- Every `build` session, and any other role whose brief sets `Brief.Lean`, passes the role constraints only as `--system-prompt` (with no `--append-system-prompt` and no copy in the prompt), `--tools Bash,Read,Edit,Write`, `--disable-slash-commands`, `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, `FORCE_PROMPT_CACHING_5M=1`, and empty attribution in settings.
 
 ## Repeated-failure stops and terminal session states
 - A round after round 1 receiving feedback byte-identical to the previous round stops before starting Claude Code with `executor/repeated_failure` naming the feedback, while alternating distinct feedbacks continue across rounds.

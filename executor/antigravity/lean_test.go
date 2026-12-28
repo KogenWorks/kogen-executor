@@ -109,7 +109,7 @@ func agyFlagValue(args []string, flag string) (string, bool) {
 	return "", false
 }
 
-func TestLeanAgentAndProtectedSettings(t *testing.T) {
+func TestEveryAgyBuildAndReviewRunsAsAKogenAgent(t *testing.T) {
 	binDir := buildLeanFakeAgy(t)
 	cases := []struct {
 		name      string
@@ -138,7 +138,7 @@ func TestLeanAgentAndProtectedSettings(t *testing.T) {
 				t.Fatalf("write stale agent: %v", err)
 			}
 
-			brief := executor.Brief{Stable: "STABLE brief", Dynamic: "DYNAMIC files", Lean: true}
+			brief := executor.Brief{Stable: "STABLE brief", Dynamic: "DYNAMIC files"}
 			ex := New()
 			sizer := ex.(executor.PromptSizer)
 			firstBytes := sizer.FirstPromptBytes(tc.role, brief)
@@ -179,7 +179,7 @@ func TestLeanAgentAndProtectedSettings(t *testing.T) {
 			if strings.Contains(agentContent, "stale agent content") {
 				t.Fatalf("agent file was not replaced: %q", agentContent)
 			}
-			for _, want := range []string{"read_file", "edit_file", "write_file", "run_command", "finish", roleInstructions(tc.role)} {
+			for _, want := range []string{"excludeDefaultComponents: true", "read_file", "edit_file", "write_file", "run_command", "finish", roleInstructions(tc.role)} {
 				if !strings.Contains(agentContent, want) {
 					t.Errorf("agent file missing %q: %q", want, agentContent)
 				}
@@ -217,8 +217,8 @@ func TestLeanAgentAndProtectedSettings(t *testing.T) {
 
 			p1 := decodeStreamPrompt(t, readCapturedRound(t, state, 1).Stdin)
 			p2 := decodeStreamPrompt(t, readCapturedRound(t, state, 2).Stdin)
-			if got := strings.Count(p1, "You are running a headless Kogen task."); got != 1 {
-				t.Errorf("round 1 constraints count got %d, want 1", got)
+			if got := strings.Count(p1, "You are running a headless Kogen task."); got != 0 {
+				t.Errorf("round 1 constraints count got %d, want 0", got)
 			}
 			if !strings.Contains(p1, "STABLE brief") || !strings.Contains(p1, "DYNAMIC files") {
 				t.Errorf("round 1 prompt %q missing brief", p1)
@@ -233,7 +233,7 @@ func TestLeanAgentAndProtectedSettings(t *testing.T) {
 	}
 }
 
-func TestOnlyALeanBriefGetsTheLeanAgent(t *testing.T) {
+func TestAShapeSessionRunsWithoutAKogenAgent(t *testing.T) {
 	binDir := buildLeanFakeAgy(t)
 	home := t.TempDir()
 	root := t.TempDir()
@@ -242,11 +242,11 @@ func TestOnlyALeanBriefGetsTheLeanAgent(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("FAKE_AGY_STATE", state)
 
-	brief := executor.Brief{Stable: "STABLE brief", Dynamic: "DYNAMIC files", Lean: false}
+	brief := executor.Brief{Stable: "STABLE brief", Dynamic: "DYNAMIC files"}
 	ex := New()
-	firstBytes := ex.(executor.PromptSizer).FirstPromptBytes(executor.RoleBuild, brief)
+	firstBytes := ex.(executor.PromptSizer).FirstPromptBytes(executor.RoleShape, brief)
 	task := executor.Task{
-		Role:      executor.RoleBuild,
+		Role:      executor.RoleShape,
 		Root:      root,
 		Protected: []string{".kogen/project.yaml"},
 		Brief:     brief,

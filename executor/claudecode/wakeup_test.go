@@ -84,8 +84,8 @@ func TestBuildWakeupDeniedEveryRound(t *testing.T) {
 		if got, want := slices.Contains(rest, "--resume"), n == 2; got != want {
 			t.Fatalf("round %d resume=%v", n, got)
 		}
-		if got, want := slices.Contains(rest, "--append-system-prompt"), n == 1; got != want {
-			t.Fatalf("round %d append-system-prompt=%v", n, got)
+		if slices.Contains(rest, "--append-system-prompt") {
+			t.Fatalf("round %d appends a system prompt: %q", n, argv)
 		}
 		// The attempt was made, refused, and nothing continued after the result.
 		var attempted, refused bool

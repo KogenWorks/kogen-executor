@@ -2,12 +2,10 @@ package claudecode
 
 import (
 	"strings"
+
+	"github.com/KogenAI/kogen-executor/executor"
 )
 
-// Constraints is the entire task framing Kogen gives Claude Code besides the task itself
-// (docs/executor-contract.md E8): it is round 1's prompt preface and, verbatim, the
-// --append-system-prompt text. It prescribes no workflow, tools or subagents and does not copy
-// Kogen's native builder prompt.
 const Constraints = "You are implementing one requested feature in this Git checkout, the current directory. " +
 	"Kogen will independently run the configured checks, an independent review and the single commit.\n" +
 	"Do not commit, push, switch branches, stash or rewrite Git state.\n" +
@@ -208,6 +206,10 @@ func roleRoundArgs(role, schema, sessionID string, n int, model, effort, setting
 		}
 	}
 	return append(args, "--disallowedTools", wakeupTool, "--json-schema", schema)
+}
+
+func leanSession(role string, brief executor.Brief) bool {
+	return brief.Lean || role == "" || role == executor.RoleBuild
 }
 
 // leanTools is the fixed tool set for lean Claude Code sessions.

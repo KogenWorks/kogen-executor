@@ -34,7 +34,7 @@ func envEntries(env []string, key string) []string {
 	return out
 }
 
-func TestLeanRoundArguments(t *testing.T) {
+func TestEveryBuildSessionIsLean(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name        string
@@ -58,7 +58,7 @@ func TestLeanRoundArguments(t *testing.T) {
 			}
 			h := newHarness(t, cfg)
 			h.task.Role = tc.role
-			h.task.Brief.Lean = true
+			h.task.Brief.Lean = tc.role == executor.RoleReview
 			opts := h.f.options("CLAUDE_CODE_DISABLE_ATTACHMENTS=0", "FORCE_PROMPT_CACHING_5M=0")
 			s, err := h.start(opts)
 			if err != nil {
@@ -113,15 +113,16 @@ func TestLeanRoundArguments(t *testing.T) {
 	}
 }
 
-func TestOnlyALeanBriefGetsTheLeanSession(t *testing.T) {
+func TestAReviewIsLeanOnlyForALeanBrief(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, fakeConfig{
 		Script: conformance.Script{
 			Name:   "non-lean",
 			Rounds: []conformance.RoundScript{finishRound, finishRound},
 		},
+		Result: map[string]any{"structured_output": map[string]any{"verdict": "approve"}},
 	})
-	h.task.Role = executor.RoleBuild
+	h.task.Role = executor.RoleReview
 	h.task.Brief.Lean = false
 	opts := h.f.options("CLAUDE_CODE_DISABLE_ATTACHMENTS=0", "FORCE_PROMPT_CACHING_5M=0")
 	s, err := h.start(opts)
@@ -138,8 +139,8 @@ func TestOnlyALeanBriefGetsTheLeanSession(t *testing.T) {
 	}
 
 	r1Args := h.f.argv(1)
-	if got, ok := flagValue(r1Args, "--append-system-prompt"); !ok || got != Constraints {
-		t.Errorf("round 1 --append-system-prompt got (%q, %v), want (%q, true)", got, ok, Constraints)
+	if got, ok := flagValue(r1Args, "--append-system-prompt"); !ok || got != ReviewConstraints {
+		t.Errorf("round 1 --append-system-prompt got (%q, %v), want (%q, true)", got, ok, ReviewConstraints)
 	}
 	for _, forbidden := range []string{"--system-prompt", "--tools", "--disable-slash-commands"} {
 		if slices.Contains(r1Args, forbidden) {

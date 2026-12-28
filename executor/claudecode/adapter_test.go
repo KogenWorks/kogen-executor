@@ -301,7 +301,7 @@ func TestSettingsFileShape(t *testing.T) {
 	if err := json.Unmarshal(b, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"hooks": map[string]any{
+	want := map[string]any{"attribution": map[string]any{"commit": "", "pr": ""}, "hooks": map[string]any{
 		"PreToolUse": []any{map[string]any{"matcher": "Write|Edit|MultiEdit|NotebookEdit", "hooks": []any{map[string]any{
 			"type": "command", "command": exe, "args": []any{"pretool", "--policy", policyPath}, "timeout": float64(10), "onFailure": "block"}}}},
 		"PostToolUse": []any{map[string]any{"matcher": "Bash", "hooks": []any{map[string]any{
@@ -335,8 +335,9 @@ func TestArgvRounds(t *testing.T) {
 			"--no-chrome",
 		}
 	}
-	round1 := append(common("--session-id"), "--append-system-prompt", Constraints, "--disallowedTools", "ScheduleWakeup", "--json-schema", buildSchema)
-	round2 := append(common("--resume"), "--disallowedTools", "ScheduleWakeup", "--json-schema", buildSchema)
+	lean := []string{"--disallowedTools", "ScheduleWakeup", "--json-schema", buildSchema, "--system-prompt", Constraints, "--tools", "Bash,Read,Edit,Write", "--disable-slash-commands"}
+	round1 := append(common("--session-id"), lean...)
+	round2 := append(common("--resume"), lean...)
 	if got := h.f.argv(1); !reflect.DeepEqual(got, round1) {
 		t.Fatalf("round 1 argv\n got %q\nwant %q", got, round1)
 	}
@@ -346,7 +347,7 @@ func TestArgvRounds(t *testing.T) {
 	for r := 1; r <= 2; r++ {
 		for _, a := range h.f.argv(r) {
 			switch a {
-			case "--max-turns", "--bare", "--dangerously-skip-permissions", "--continue", "--max-budget-usd", "--system-prompt", "--agent", "--agents":
+			case "--max-turns", "--bare", "--dangerously-skip-permissions", "--continue", "--max-budget-usd", "--append-system-prompt", "--agent", "--agents":
 				t.Fatalf("round %d argv has forbidden %s", r, a)
 			}
 		}
@@ -355,7 +356,7 @@ func TestArgvRounds(t *testing.T) {
 		t.Fatalf("-p must be followed by a flag, not a positional prompt: %q", a[:2])
 	}
 	// The prompts arrive on stdin, exactly.
-	if got, want := string(h.f.prompt(1)), Constraints+"\n\nSTABLE brief\n\nDYNAMIC files"; got != want {
+	if got, want := string(h.f.prompt(1)), "STABLE brief\n\nDYNAMIC files"; got != want {
 		t.Fatalf("round 1 stdin %q, want %q", got, want)
 	}
 	if got, want := string(h.f.prompt(2)), "Kogen's independent verification of your previous round:\n\nFIX THE TESTS"; got != want {
@@ -413,7 +414,7 @@ func TestLargePromptsArriveOverStdin(t *testing.T) {
 	if _, err := s.Round(context.Background(), executor.Input{Feedback: feedback}); err != nil {
 		t.Fatal(err)
 	}
-	want1 := Constraints + "\n\n" + h.task.Brief.Stable + "\n\n" + h.task.Brief.Dynamic
+	want1 := h.task.Brief.Stable + "\n\n" + h.task.Brief.Dynamic
 	want2 := feedbackPreface + "\n\n" + feedback
 	if len(want1) <= 128<<10 || len(want2) <= 128<<10 {
 		t.Fatalf("prompts of %d and %d bytes are not large", len(want1), len(want2))

@@ -426,7 +426,7 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink
 	if t.Role == executor.RoleShape {
 		env = shapeEnv(env)
 	}
-	if t.Brief.Lean {
+	if leanSession(t.Role, t.Brief) {
 		env = leanEnv(env)
 	}
 	auth, err := a.authStatus(ctx, bin, env)
@@ -471,7 +471,7 @@ func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink
 	if dirInCheckout {
 		pol.ArtifactDir = realDir
 	}
-	settingsPath, err := a.writeSessionHookFiles(dir, pol, t.Brief.Lean)
+	settingsPath, err := a.writeSessionHookFiles(dir, pol, leanSession(t.Role, t.Brief))
 	if err != nil {
 		return nil, err
 	}
@@ -670,12 +670,6 @@ func unreadableStatusDetail(redacted string) string {
 		return head + " (empty); " + kogenLogin
 	}
 	return head + ": " + strconv.Quote(bound(excerpt, 200))
-}
-
-// writeHookFiles writes into dir the hook policy, the empty hook log the policy names and the
-// --settings file that runs the hooks with that policy. It returns the settings path.
-func (a *adapter) writeHookFiles(dir string, pol policy) (string, error) {
-	return a.writeSessionHookFiles(dir, pol, false)
 }
 
 func (a *adapter) writeSessionHookFiles(dir string, pol policy, lean bool) (string, error) {

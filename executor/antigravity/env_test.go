@@ -190,6 +190,11 @@ func TestRoundChildEnvironmentAndArgs(t *testing.T) {
 				}
 			}
 
+			t.Setenv("HOME", t.TempDir())
+			wantArgs := baselineArgs
+			if tc.role != executor.RoleShape {
+				wantArgs = slices.Insert(slices.Clone(baselineArgs), slices.Index(baselineArgs, "-p=")+1, "--disable-slash-commands", "--agent", "kogen-"+tc.role)
+			}
 			parentEnv := os.Environ()
 			task := executor.Task{
 				Role:   tc.role,
@@ -217,8 +222,8 @@ func TestRoundChildEnvironmentAndArgs(t *testing.T) {
 				t.Fatalf("unmarshal capture: %v", err)
 			}
 
-			if !reflect.DeepEqual(cap.Args, baselineArgs) {
-				t.Fatalf("args got %v, want %v", cap.Args, baselineArgs)
+			if !reflect.DeepEqual(cap.Args, wantArgs) {
+				t.Fatalf("args got %v, want %v", cap.Args, wantArgs)
 			}
 
 			wantEnv := append([]string(nil), parentEnv...)

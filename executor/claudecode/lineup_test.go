@@ -199,7 +199,7 @@ func TestClaudeLineupRoleProtocol(t *testing.T) {
 			argAfter(h.f.argv(1), "--json-schema") != buildSchema {
 			t.Fatalf("%v %+v %v", err, res, h.f.argv(1))
 		}
-		if argAfter(h.f.argv(1), "--append-system-prompt") != Constraints {
+		if argAfter(h.f.argv(1), "--system-prompt") != Constraints {
 			t.Fatal("Build constraints changed")
 		}
 		for name, c := range map[string]struct {

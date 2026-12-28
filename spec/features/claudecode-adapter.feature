@@ -11,7 +11,7 @@ Feature: Claude Code adapter
   Scenario: Rounds frame roles with targets and no turn limit, resume on round 2, and support lean sessions
     Given a fake Claude Code runtime in a temporary checkout
     When round 1 and round 2 run for Build and a lean round 1 runs for Review
-    Then round 1 passes --session-id, --json-schema, --disallowedTools ScheduleWakeup, and target framing without --max-turns
+    Then round 1 passes --session-id, --json-schema, --disallowedTools ScheduleWakeup, and a system prompt with target framing without --max-turns
     And FirstPromptBytes matches the exact stdin bytes sent on round 1 and round 2 passes --resume
     And the lean Review round passes --system-prompt, --tools Bash,Read,Edit,Write, --disable-slash-commands, lean env vars, and empty attribution
 

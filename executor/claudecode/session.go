@@ -196,9 +196,10 @@ func (s *session) prompt(n int, in executor.Input) string {
 	return feedbackPreface + "\n\n" + in.Feedback
 }
 
-// firstPrompt is round 1's complete prompt for a role and brief: the role's framing, the stable
-// authority and the dynamic evidence.
 func firstPrompt(role string, brief executor.Brief) string {
+	if leanSession(role, brief) {
+		return brief.Stable + promptSep + brief.Dynamic
+	}
 	return constraintsFor(role) + promptSep + brief.Stable + promptSep + brief.Dynamic
 }
 
@@ -207,7 +208,7 @@ const promptSep = "\n\n"
 // FirstPromptBytes is the exact length of firstPrompt, the prompt a session writes to stdin in
 // its first round (executor.PromptSizer).
 func (a *adapter) FirstPromptBytes(role string, brief executor.Brief) int {
-	return len(constraintsFor(role)) + len(promptSep) + len(brief.Stable) + len(promptSep) + len(brief.Dynamic)
+	return len(firstPrompt(role, brief))
 }
 
 // errArtifactWrite is the adapter's own detection of a failed retained-artifact write; the
@@ -298,7 +299,7 @@ func (s *session) runRound(ctx context.Context, n int, prompt string, rr *roundR
 	}()
 
 	args := roleRoundArgs(s.role, s.schema, s.sessionID, n, s.task.Model, s.task.Effort, s.settingsPath)
-	if s.task.Brief.Lean {
+	if leanSession(s.role, s.task.Brief) {
 		args = leanRoundArgs(s.role, s.schema, s.sessionID, n, s.task.Model, s.task.Effort, s.settingsPath)
 	}
 	cmd := exec.Command(s.bin, args...)

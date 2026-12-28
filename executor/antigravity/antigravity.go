@@ -49,7 +49,7 @@ func (adapter) Describe() executor.Descriptor {
 func (a adapter) Start(ctx context.Context, task executor.Task, emit executor.Sink) (executor.Session, error) {
 	d := a.Describe()
 	var agentName string
-	if task.Brief.Lean {
+	if leanSession(task.Role) {
 		var err error
 		agentName, err = writeLeanAgent(task.Home, task.Role)
 		if err != nil {
@@ -80,7 +80,7 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	args := []string{"--model", s.task.Model, "--effort", s.task.Effort}
 	if stream {
 		args = append(args, "--input-format", "stream-json", "--output-format", "stream-json", "-p=")
-		if s.task.Brief.Lean {
+		if leanSession(s.task.Role) {
 			args = append(args, "--disable-slash-commands")
 		}
 	} else {
@@ -92,7 +92,7 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	if s.conversation != "" {
 		args = append(args, "--conversation", s.conversation)
 	}
-	args = append(args, "--dangerously-skip-permissions", "--settings", roundSettings(s.task.Brief.Lean, s.task.Protected))
+	args = append(args, "--dangerously-skip-permissions", "--settings", roundSettings(leanSession(s.task.Role), s.task.Protected))
 	if len(s.task.Schema) > 0 {
 		args = append(args, "--json-schema", string(s.task.Schema))
 	}
@@ -103,14 +103,8 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	var out bytes.Buffer
 	var pipe io.ReadCloser
 	if stream {
-		var text string
-		if s.task.Brief.Lean {
-			if s.conversation == "" {
-				text = roleInstructions(s.task.Role) + "\n\n" + prompt
-			} else {
-				text = prompt
-			}
-		} else {
+		text := prompt
+		if !leanSession(s.task.Role) {
 			text = s.render(s.task.Role, prompt)
 		}
 		if len(text) > promptLimit {
@@ -313,6 +307,8 @@ func contextError(ctx context.Context) error {
 	return executor.Fail(executor.ReasonInterrupted, "agy interrupted")
 }
 
+func leanSession(role string) bool { return role != executor.RoleShape }
+
 func leanAgentName(role string) string {
 	switch role {
 	case executor.RoleBuild:
@@ -343,6 +339,9 @@ func writeLeanAgent(home, role string) (string, error) {
 	content := "---\n" +
 		"name: " + name + "\n" +
 		"description: Lean Kogen " + role + " agent\n" +
+		"mainAgent: true\n" +
+		"subagent: false\n" +
+		"excludeDefaultComponents: true\n" +
 		"tools:\n" +
 		"  - read_file\n" +
 		"  - edit_file\n" +

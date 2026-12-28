@@ -3,8 +3,8 @@
 ## Stream-JSON rounds, usage deltas, and continuation
 - With `Task.Schema` set, `Round` invokes `agy` with `--input-format stream-json`, `--output-format stream-json`, and `--json-schema`, sends the prompt on stdin, sets `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` when unset, verifies init `permission_mode` is `always-proceed`, returns `Structured` for `shape`/`review` and `EndFinish` for `build`, computes cumulative usage deltas on follow-up rounds, and passes `--conversation` after round 1.
 
-## Lean Build and Review sessions
-- When `Brief.Lean` is true for `build` or `review`, `Start` writes `<Home>/.gemini/config/agents/kogen-<role>.md` declaring the fixed 5-tool list (`read_file`, `edit_file`, `write_file`, `run_command`, `finish`), and `Round` passes `--agent kogen-<role>`, `--disable-slash-commands`, and `--settings` denying `write_file(<path>)` and `edit_file(<path>)` for every protected path.
+## Build and Review agents
+- For `build` and `review`, `Start` writes `<Home>/.gemini/config/agents/kogen-<role>.md` declaring `excludeDefaultComponents: true`, the fixed 5-tool list (`read_file`, `edit_file`, `write_file`, `run_command`, `finish`), and `Round` passes `--agent kogen-<role>`, `--disable-slash-commands`, and `--settings` denying `write_file(<path>)` and `edit_file(<path>)` for every protected path. The prompt carries no copy of the role framing.
 
 ## Shape question checkpoint and resume
 - After a Shape round, `QuestionCheckpoint` encodes an opaque checkpoint bound to task root, model, effort, run ID, schema hash, handle version, and conversation ID.

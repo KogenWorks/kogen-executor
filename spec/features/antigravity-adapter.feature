@@ -7,9 +7,9 @@ Feature: Antigravity adapter
     And round 2 passes --conversation with the round 1 ID and reports only the usage deltas
     And a non-always-proceed init permission_mode fails with executor/protocol
 
-  Scenario: Lean Antigravity sessions write the 5-tool agent file and pass deny settings for protected paths
+  Scenario: Antigravity Build and Review sessions write the 5-tool agent file and pass deny settings for protected paths
     Given a fake agy executable and a temporary home directory
-    When Start and Round run with Brief.Lean true for Build and Review with protected paths
+    When Start and Round run for Build and Review with protected paths
     Then Start creates kogen-build.md and kogen-review.md under .gemini/config/agents with the 5 fixed tools
     And Round passes --agent, --disable-slash-commands, and --settings denying write_file and edit_file on every protected path
 

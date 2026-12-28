@@ -1263,7 +1263,7 @@ func buildSteps() map[string]stepFn {
 				w.t.Fatal(err)
 			}
 		},
-		`round 1 passes --session-id, --json-schema, --disallowedTools ScheduleWakeup, and target framing without --max-turns`: func(w *world) {
+		`round 1 passes --session-id, --json-schema, --disallowedTools ScheduleWakeup, and a system prompt with target framing without --max-turns`: func(w *world) {
 			argsB, err := os.ReadFile(filepath.Join(w.state, "args-1.txt"))
 			if err != nil {
 				w.t.Fatal(err)
@@ -1283,9 +1283,16 @@ func buildSteps() map[string]stepFn {
 			if err != nil {
 				w.t.Fatal(err)
 			}
-			p := string(promptB)
+			si := slices.Index(args, "--system-prompt")
+			if si < 0 || slices.Contains(args, "--append-system-prompt") {
+				w.t.Fatalf("Build round 1 does not pass its framing as the system prompt: %v", args)
+			}
+			p := strings.Join(args[si+1:], "\n")
 			if !strings.Contains(p, "6 rounds") || !strings.Contains(p, "150 turns") || !strings.Contains(strings.ToLower(p), "target") {
-				w.t.Fatalf("prompt missing target framing: %q", p[:min(len(p), 300)])
+				w.t.Fatalf("system prompt missing target framing: %q", p[:min(len(p), 300)])
+			}
+			if string(promptB) != "stable-body\n\ndynamic-body" {
+				w.t.Fatalf("Build prompt repeats the framing: %q", promptB[:min(len(promptB), 300)])
 			}
 		},
 		`FirstPromptBytes matches the exact stdin bytes sent on round 1 and round 2 passes --resume`: func(w *world) {
@@ -2420,7 +2427,7 @@ func buildSteps() map[string]stepFn {
 			w.agyCheckout = w.t.TempDir()
 			w.t.Setenv("PATH", w.bins.agyBinDir+":"+w.bins.origPath)
 		},
-		`Start and Round run with Brief.Lean true for Build and Review with protected paths`: func(w *world) {
+		`Start and Round run for Build and Review with protected paths`: func(w *world) {
 			okBuild := `{"event":"init","init":{"permission_mode":"always-proceed"}}` + "\n" +
 				`{"event":"result","result":{"status":"SUCCESS","conversation_id":"cb-1","structured_output":{"summary":"ok"}}}` + "\n"
 			okRev := `{"event":"init","init":{"permission_mode":"always-proceed"}}` + "\n" +
@@ -2433,7 +2440,7 @@ func buildSteps() map[string]stepFn {
 				Role: executor.RoleBuild, Root: w.agyCheckout, Home: w.agyHome, Model: "m", Effort: "low",
 				Protected: []string{".kogen/project.yaml", "spec/README.md"},
 				Schema:    json.RawMessage(`{"type":"object"}`),
-				Brief:     executor.Brief{Stable: "s", Dynamic: "d", Lean: true},
+				Brief:     executor.Brief{Stable: "s", Dynamic: "d"},
 			}, nil)
 			if err != nil {
 				w.t.Fatal(err)
@@ -2450,7 +2457,7 @@ func buildSteps() map[string]stepFn {
 				Role: executor.RoleReview, Root: w.agyCheckout, Home: w.agyHome, Model: "m", Effort: "low",
 				Protected: []string{".kogen/project.yaml"},
 				Schema:    json.RawMessage(`{"type":"object"}`),
-				Brief:     executor.Brief{Stable: "s", Dynamic: "d", Lean: true},
+				Brief:     executor.Brief{Stable: "s", Dynamic: "d"},
 			}, nil)
 			if err != nil {
 				w.t.Fatal(err)

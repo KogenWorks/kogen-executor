@@ -20,18 +20,21 @@ func (adapter) FirstPromptLimit(string) int { return promptLimit }
 
 func (a adapter) FirstPromptBytes(role string, b executor.Brief) int {
 	prompt := b.Stable + "\n\n" + b.Dynamic
-	if b.Lean {
-		return len(roleInstructions(role)) + len("\n\n") + len(prompt)
+	if leanSession(role) {
+		return len(prompt)
 	}
 	return len(a.render(role, prompt))
 }
 
 func roleInstructions(role string) string {
 	instructions := "You are running a headless Kogen task. Work only in this checkout. Do not load skills, plugins or files outside it. "
-	if role == executor.RoleShape {
+	switch role {
+	case executor.RoleShape:
 		instructions += "This checkout is read-only for you: do not edit, create or delete any file. "
-	} else {
-		instructions += "Use built-in file editing tools for permitted changes. Kogen runs the checks. "
+	case executor.RoleReview:
+		instructions += "You are the independent reviewer of one candidate. You may repair concrete defects within the approved Intent. Do not commit, push, switch branches, stash or rewrite Git state. Do not edit the protected paths named in the task. Use built-in file editing tools for permitted changes. Kogen runs the checks. "
+	default:
+		instructions += "You are implementing one requested feature. Do not commit, push, switch branches, stash or rewrite Git state. Do not edit the protected paths named in the task. If observed evidence shows that protected files contradict the approved behavior or contain a fixture defect, report it in the blocker field of your structured final result with the exact paths, a reason and the observed evidence. Use built-in file editing tools for permitted changes. Kogen runs the checks. "
 	}
 	instructions += "Your read_file tool shows you a PNG or JPEG file as an image. Where the task says that file reading is text-only, or that only view_image delivers pixels, it means Kogen's native tools, not yours. Open a picture with read_file before you say what it shows, and open two pictures one directly after the other before you say that they match. "
 	instructions += "Submit the requested fields directly using the structured output schema. Use literal field values. Never put a second copy of the submission inside a string field."
