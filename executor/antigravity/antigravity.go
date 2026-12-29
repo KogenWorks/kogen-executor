@@ -149,6 +149,24 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 			s.emit(event)
 		}
 	}
+	stopStoppedWatch := tracker.WatchStopped(ctx, cmd.Env, func(sc claudecode.StoppedCommand) {
+		if emit == nil {
+			return
+		}
+		emit(map[string]any{
+			"event":      "executor_stopped_command",
+			"role":       s.task.Role,
+			"executor":   executor.Antigravity,
+			"session_id": s.handle.SessionID,
+			"pid":        sc.PID,
+			"ppid":       sc.PPID,
+			"pgid":       sc.PGID,
+			"state":      sc.State,
+			"command":    sc.Command,
+			"stopped_ms": sc.Stopped.Milliseconds(),
+		})
+	})
+	defer stopStoppedWatch()
 	var last lastLine
 	drained := make(chan struct{})
 	go func() {
@@ -204,6 +222,7 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 	waitErr := cmd.Wait()
 	close(done)
 	<-stopped
+	stopStoppedWatch()
 	if ctx.Err() != nil {
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		return executor.RoundResult{}, contextError(ctx)
@@ -231,8 +250,8 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 			}
 		}
 		if err != nil {
-			if s.emit != nil {
-				s.emit(map[string]any{"event": "executor_round_failed", "role": s.task.Role, "executor": executor.Antigravity, "usage": r.Usage, "session_id": s.handle.SessionID})
+			if emit != nil {
+				emit(map[string]any{"event": "executor_round_failed", "role": s.task.Role, "executor": executor.Antigravity, "usage": r.Usage, "session_id": s.handle.SessionID})
 			}
 			return executor.RoundResult{Usage: r.Usage, Handle: s.handle}, err
 		}

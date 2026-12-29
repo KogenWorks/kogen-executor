@@ -380,6 +380,14 @@ type authInfo struct {
 func (a *adapter) Start(ctx context.Context, t executor.Task, emit executor.Sink) (executor.Session, error) {
 	if emit == nil {
 		emit = func(map[string]any) {}
+	} else {
+		rawEmit := emit
+		var emitMu sync.Mutex
+		emit = func(event map[string]any) {
+			emitMu.Lock()
+			defer emitMu.Unlock()
+			rawEmit(event)
+		}
 	}
 	if t.Role == "" {
 		t.Role = executor.RoleBuild

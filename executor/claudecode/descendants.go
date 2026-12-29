@@ -1,12 +1,17 @@
 package claudecode
 
 import (
+	"context"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
+
+	"github.com/KogenAI/kogen-executor/executor"
 )
 
 // descendantRefresh is how often the descendants of a running child are recorded again: once the
@@ -16,11 +21,22 @@ const descendantRefresh = 500 * time.Millisecond
 // descendantWait bounds the wait for killed descendants to be gone.
 const descendantWait = 3 * time.Second
 
-// processTable returns the text of `ps -A -o pid=,ppid=,lstart=`: one process per line. Tests
+// processTable returns the text of `ps -A -o pid=,ppid=,pgid=,stat=,lstart=`: one process per line. Tests
 // replace it.
 var processTable = func() (string, error) {
-	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,lstart=").Output()
+	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,lstart=").Output()
 	return string(out), err
+}
+
+const stoppedCommandPoll = 5 * time.Second
+
+type StoppedCommand struct {
+	PID     int
+	PPID    int
+	PGID    int
+	State   string
+	Command string
+	Stopped time.Duration
 }
 
 // procID identifies one process: a pid alone can be reused, its start time cannot.
@@ -32,6 +48,8 @@ type procID struct {
 type procRow struct {
 	procID
 	ppid int
+	pgid int
+	stat string
 }
 
 // readProcesses parses the process table; a listing error yields no rows.
@@ -43,15 +61,21 @@ func readProcesses() ([]procRow, bool) {
 	var rows []procRow
 	for _, line := range strings.Split(text, "\n") {
 		f := strings.Fields(line)
-		if len(f) < 3 {
+		if len(f) < 5 {
 			continue
 		}
 		pid, err1 := strconv.Atoi(f[0])
 		ppid, err2 := strconv.Atoi(f[1])
-		if err1 != nil || err2 != nil {
+		pgid, err3 := strconv.Atoi(f[2])
+		if err1 != nil || err2 != nil || err3 != nil {
 			continue
 		}
-		rows = append(rows, procRow{procID{pid, strings.Join(f[2:], " ")}, ppid})
+		rows = append(rows, procRow{
+			procID: procID{pid, strings.Join(f[4:], " ")},
+			ppid:   ppid,
+			pgid:   pgid,
+			stat:   f[3],
+		})
 	}
 	return rows, true
 }
@@ -88,6 +112,16 @@ func (d *descendants) refresh() {
 	if !ok {
 		return
 	}
+	d.refreshRows(rows)
+}
+
+func (d *descendants) refreshRows(rows []procRow) *procRow {
+	d.mu.Lock()
+	root := d.root
+	d.mu.Unlock()
+	if root <= 0 {
+		return nil
+	}
 	children := map[int][]procRow{}
 	var rootRow *procRow
 	for i, r := range rows {
@@ -97,14 +131,14 @@ func (d *descendants) refresh() {
 		}
 	}
 	if rootRow == nil {
-		return
+		return nil
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.rootStart == "" {
 		d.rootStart = rootRow.start
 	} else if d.rootStart != rootRow.start {
-		return // the pid belongs to another process now
+		return nil
 	}
 	if d.seen == nil {
 		d.seen = map[procID]bool{}
@@ -125,6 +159,146 @@ func (d *descendants) refresh() {
 			}
 			queue = append(queue, c.pid)
 		}
+	}
+	return rootRow
+}
+
+func isStoppedState(stat string) bool {
+	return strings.HasPrefix(stat, "T")
+}
+
+func processCmdline(pid int) string {
+	if b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline"); err == nil {
+		return strings.TrimSpace(string(b))
+	}
+	out, _ := exec.Command("ps", "-ww", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
+	return strings.TrimSpace(string(out))
+}
+
+func blankControlChars(s, keep string) string {
+	return strings.Map(func(r rune) rune {
+		if (unicode.IsControl(r) || r == '\u2028' || r == '\u2029') && !strings.ContainsRune(keep, r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+func redactedCommandLine(pid int, env []string) string {
+	raw := processCmdline(pid)
+	return strings.TrimSpace(blankControlChars(RedactSecrets(blankControlChars(raw, "\t\r\n"), env), ""))
+}
+
+func (d *descendants) inspectStopped(now time.Time, env []string, stoppedSince map[procID]time.Time, killed map[procID]bool, onStopped func(StoppedCommand)) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	root := d.root
+	d.mu.Unlock()
+	if root <= 0 {
+		return
+	}
+	rows, ok := readProcesses()
+	if !ok {
+		return
+	}
+	rootRow := d.refreshRows(rows)
+	agentPGID := root
+	if rootRow != nil && rootRow.pgid > 0 {
+		agentPGID = rootRow.pgid
+	}
+	d.mu.Lock()
+	list := append([]procID(nil), d.order...)
+	d.mu.Unlock()
+
+	byID := make(map[procID]procRow, len(rows))
+	for _, r := range rows {
+		byID[r.procID] = r
+	}
+	for id := range stoppedSince {
+		if _, alive := byID[id]; !alive {
+			delete(stoppedSince, id)
+		}
+	}
+
+	killedPGIDs := map[int]bool{}
+	var events []StoppedCommand
+	for _, id := range list {
+		if id.pid == root || killed[id] {
+			continue
+		}
+		r, alive := byID[id]
+		if !alive || !isStoppedState(r.stat) {
+			delete(stoppedSince, id)
+			continue
+		}
+		if killedPGIDs[r.pgid] {
+			killed[id] = true
+			delete(stoppedSince, id)
+			continue
+		}
+		since, seen := stoppedSince[id]
+		if !seen {
+			stoppedSince[id] = now
+			continue
+		}
+		elapsed := now.Sub(since)
+		if elapsed < executor.StoppedCommandLimit {
+			continue
+		}
+		cmdLine := redactedCommandLine(r.pid, env)
+		syscall.Kill(r.pid, syscall.SIGKILL)
+		if r.pgid > 0 && r.pgid == r.pid && r.pgid != agentPGID {
+			syscall.Kill(-r.pgid, syscall.SIGKILL)
+			killedPGIDs[r.pgid] = true
+		}
+		killed[id] = true
+		delete(stoppedSince, id)
+		events = append(events, StoppedCommand{
+			PID:     r.pid,
+			PPID:    r.ppid,
+			PGID:    r.pgid,
+			State:   r.stat,
+			Command: cmdLine,
+			Stopped: elapsed,
+		})
+	}
+	if onStopped != nil {
+		for _, ev := range events {
+			onStopped(ev)
+		}
+	}
+}
+
+func (d *descendants) watchStopped(ctx context.Context, env []string, onStopped func(StoppedCommand)) func() {
+	clk := executor.StoppedCommandClockFromContext(ctx)
+	ticks, stopTicker := clk.NewTicker(stoppedCommandPoll)
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		defer stopTicker()
+		stoppedSince := map[procID]time.Time{}
+		killed := map[procID]bool{}
+		for {
+			select {
+			case <-done:
+				return
+			case now, ok := <-ticks:
+				if !ok {
+					return
+				}
+				d.inspectStopped(now, env, stoppedSince, killed, onStopped)
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(done)
+			<-finished
+		})
 	}
 }
 
@@ -257,4 +431,8 @@ func (t *DescendantTracker) Live() []int {
 func (t *DescendantTracker) Stop() {
 	t.end()
 	t.desc.stop()
+}
+
+func (t *DescendantTracker) WatchStopped(ctx context.Context, env []string, onStopped func(StoppedCommand)) func() {
+	return t.desc.watchStopped(ctx, env, onStopped)
 }

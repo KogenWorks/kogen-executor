@@ -349,7 +349,31 @@ func (s *session) runRound(ctx context.Context, n int, prompt string, rr *roundR
 	desc := &descendants{}
 	desc.begin(pgid)
 	endTracking := desc.track()
+	redactEnv := s.env
+	if s.a != nil && len(s.a.opts.Env) > 0 {
+		redactEnv = append(append([]string(nil), s.a.opts.Env...), s.env...)
+	}
+	stopStoppedWatch := desc.watchStopped(ctx, redactEnv, func(sc StoppedCommand) {
+		command := sc.Command
+		if s.a != nil {
+			command = s.a.redact(command)
+		}
+		s.emit(map[string]any{
+			"event":      "executor_stopped_command",
+			"role":       s.role,
+			"executor":   executor.ClaudeCode,
+			"round":      n,
+			"session_id": s.sessionID,
+			"pid":        sc.PID,
+			"ppid":       sc.PPID,
+			"pgid":       sc.PGID,
+			"state":      sc.State,
+			"command":    command,
+			"stopped_ms": sc.Stopped.Milliseconds(),
+		})
+	})
 	defer func() {
+		stopStoppedWatch()
 		desc.refresh()
 		syscall.Kill(-pgid, syscall.SIGKILL)
 		desc.stop()
