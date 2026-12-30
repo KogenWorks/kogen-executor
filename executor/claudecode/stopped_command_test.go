@@ -37,6 +37,23 @@ func (c *fakeStoppedClock) send(t *testing.T, ctx context.Context, ts time.Time)
 	}
 }
 
+const (
+	stoppedChildStartTimeout    = 2 * time.Minute
+	stoppedChildBehaviorTimeout = 20 * time.Second
+)
+
+func waitForStoppedRound[T any](t *testing.T, ctx context.Context, done <-chan T, what string) T {
+	t.Helper()
+	select {
+	case out := <-done:
+		return out
+	case <-ctx.Done():
+		t.Fatalf("timed out waiting for %s: %v", what, ctx.Err())
+		var zero T
+		return zero
+	}
+}
+
 func waitForStoppedPIDFile(t *testing.T, ctx context.Context, path string) int {
 	t.Helper()
 	for {
@@ -222,8 +239,10 @@ func TestStoppedChildDoesNotHangRound(t *testing.T) {
 	)
 
 	clk := newFakeStoppedClock()
-	ctx, cancel := context.WithTimeout(executor.WithStoppedCommandClock(context.Background(), clk), 20*time.Second)
-	defer cancel()
+	roundCtx, roundCancel := context.WithCancel(executor.WithStoppedCommandClock(context.Background(), clk))
+	defer roundCancel()
+	startCtx, startCancel := context.WithTimeout(roundCtx, stoppedChildStartTimeout)
+	defer startCancel()
 
 	type roundOut struct {
 		res executor.RoundResult
@@ -231,26 +250,28 @@ func TestStoppedChildDoesNotHangRound(t *testing.T) {
 	}
 	done := make(chan roundOut, 1)
 	go func() {
-		res, err := s.Round(ctx, executor.Input{})
+		res, err := s.Round(roundCtx, executor.Input{})
 		done <- roundOut{res, err}
 	}()
 
-	childPID := waitForStoppedPIDFile(t, ctx, pidFile)
+	childPID := waitForStoppedPIDFile(t, startCtx, pidFile)
 	t.Cleanup(func() { _ = syscall.Kill(childPID, syscall.SIGKILL) })
-	waitForStoppedProcState(t, ctx, childPID)
+	waitForStoppedProcState(t, startCtx, childPID)
 
 	t0 := time.Unix(1000, 0)
-	clk.send(t, ctx, t0)
-	clk.send(t, ctx, t0.Add(executor.StoppedCommandLimit))
+	clk.send(t, startCtx, t0)
+	clk.send(t, startCtx, t0.Add(executor.StoppedCommandLimit))
 
-	out := <-done
+	endCtx, endCancel := context.WithTimeout(roundCtx, stoppedChildBehaviorTimeout)
+	defer endCancel()
+	out := waitForStoppedRound(t, endCtx, done, "round to finish after stopped-command limit")
 	if out.err != nil {
 		t.Fatalf("got %v, want successful round", out.err)
 	}
 	if out.res.Ending != executor.EndFinish {
 		t.Fatalf("got ending %q, want %q", out.res.Ending, executor.EndFinish)
 	}
-	waitForStoppedProcGone(t, ctx, childPID)
+	waitForStoppedProcGone(t, endCtx, childPID)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -297,36 +318,40 @@ func TestBrieflyStoppedChildNotEnded(t *testing.T) {
 	)
 
 	clk := newFakeStoppedClock()
-	ctx, cancel := context.WithTimeout(executor.WithStoppedCommandClock(context.Background(), clk), 20*time.Second)
-	defer cancel()
+	roundCtx, roundCancel := context.WithCancel(executor.WithStoppedCommandClock(context.Background(), clk))
+	defer roundCancel()
+	startCtx, startCancel := context.WithTimeout(roundCtx, stoppedChildStartTimeout)
+	defer startCancel()
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Round(ctx, executor.Input{})
+		_, err := s.Round(roundCtx, executor.Input{})
 		done <- err
 	}()
 
-	childPID := waitForStoppedPIDFile(t, ctx, pidFile)
+	childPID := waitForStoppedPIDFile(t, startCtx, pidFile)
 	t.Cleanup(func() { _ = syscall.Kill(childPID, syscall.SIGKILL) })
-	waitForStoppedProcState(t, ctx, childPID)
+	waitForStoppedProcState(t, startCtx, childPID)
 
 	t0 := time.Unix(2000, 0)
-	clk.send(t, ctx, t0)
-	clk.send(t, ctx, t0.Add(executor.StoppedCommandLimit-time.Second))
+	clk.send(t, startCtx, t0)
+	clk.send(t, startCtx, t0.Add(executor.StoppedCommandLimit-time.Second))
 
 	if err := syscall.Kill(childPID, syscall.SIGCONT); err != nil {
 		t.Fatalf("SIGCONT child %d: %v", childPID, err)
 	}
-	waitForStoppedFile(t, ctx, markerFile)
+	endCtx, endCancel := context.WithTimeout(roundCtx, stoppedChildBehaviorTimeout)
+	defer endCancel()
+	waitForStoppedFile(t, endCtx, markerFile)
 
-	clk.send(t, ctx, t0.Add(executor.StoppedCommandLimit+time.Minute))
-	clk.send(t, ctx, t0.Add(executor.StoppedCommandLimit+time.Minute+time.Second))
+	clk.send(t, endCtx, t0.Add(executor.StoppedCommandLimit+time.Minute))
+	clk.send(t, endCtx, t0.Add(executor.StoppedCommandLimit+time.Minute+time.Second))
 
 	if err := os.WriteFile(markerFile+".done", []byte("ok"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := <-done; err != nil {
+	if err := waitForStoppedRound(t, endCtx, done, "round to finish after child resumed"); err != nil {
 		t.Fatalf("got %v, want successful round", err)
 	}
 
@@ -354,9 +379,11 @@ func TestUnrelatedStoppedProcessLeftUntouched(t *testing.T) {
 	}
 
 	clk := newFakeStoppedClock()
-	ctx, cancel := context.WithTimeout(executor.WithStoppedCommandClock(context.Background(), clk), 20*time.Second)
-	defer cancel()
-	waitForStoppedProcState(t, ctx, un.Process.Pid)
+	roundCtx, roundCancel := context.WithCancel(executor.WithStoppedCommandClock(context.Background(), clk))
+	defer roundCancel()
+	startCtx, startCancel := context.WithTimeout(roundCtx, stoppedChildStartTimeout)
+	defer startCancel()
+	waitForStoppedProcState(t, startCtx, un.Process.Pid)
 
 	startedFile := filepath.Join(t.TempDir(), "started")
 	gateFile := filepath.Join(t.TempDir(), "gate")
@@ -375,20 +402,22 @@ func TestUnrelatedStoppedProcessLeftUntouched(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Round(ctx, executor.Input{})
+		_, err := s.Round(roundCtx, executor.Input{})
 		done <- err
 	}()
 
-	waitForStoppedFile(t, ctx, startedFile)
+	waitForStoppedFile(t, startCtx, startedFile)
 	t0 := time.Unix(3000, 0)
-	clk.send(t, ctx, t0)
-	clk.send(t, ctx, t0.Add(executor.StoppedCommandLimit))
-	clk.send(t, ctx, t0.Add(executor.StoppedCommandLimit+time.Minute))
+	clk.send(t, startCtx, t0)
+	clk.send(t, startCtx, t0.Add(executor.StoppedCommandLimit))
+	clk.send(t, startCtx, t0.Add(executor.StoppedCommandLimit+time.Minute))
 
 	if err := os.WriteFile(gateFile, []byte("go"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; err != nil {
+	endCtx, endCancel := context.WithTimeout(roundCtx, stoppedChildBehaviorTimeout)
+	defer endCancel()
+	if err := waitForStoppedRound(t, endCtx, done, "round to finish after gate released"); err != nil {
 		t.Fatalf("got %v, want successful round", err)
 	}
 	if !detachedAlive(un.Process.Pid) {
