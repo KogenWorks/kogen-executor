@@ -306,12 +306,29 @@ func (s *session) Round(ctx context.Context, in executor.Input) (executor.RoundR
 
 const forceFileTokenStorageEnv = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"
 
+func hasSavedToken(base []string) bool {
+	var home string
+	for _, kv := range base {
+		if v, ok := strings.CutPrefix(kv, "HOME="); ok {
+			home = v
+		}
+	}
+	if home == "" {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"))
+	return err == nil && info.Mode().IsRegular()
+}
+
 func roundEnv(base []string) []string {
 	prefix := forceFileTokenStorageEnv + "="
 	for _, kv := range base {
 		if strings.HasPrefix(kv, prefix) {
 			return append([]string(nil), base...)
 		}
+	}
+	if !hasSavedToken(base) {
+		return append([]string(nil), base...)
 	}
 	env := make([]string, len(base)+1)
 	copy(env, base)

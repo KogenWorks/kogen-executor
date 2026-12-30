@@ -8,46 +8,86 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/KogenAI/kogen-executor/executor"
 )
 
+func writeTokenFile(t *testing.T, home string) {
+	t.Helper()
+	dir := filepath.Join(home, ".gemini", "antigravity-cli")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatalf("mkdir token dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "antigravity-oauth-token"), []byte("x"), 0o600); err != nil {
+		t.Fatalf("write token file: %v", err)
+	}
+}
+
 func TestRoundEnv(t *testing.T) {
+	homeWithToken := t.TempDir()
+	writeTokenFile(t, homeWithToken)
+	homeWithoutToken := t.TempDir()
+	homeWithDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(homeWithDir, ".gemini", "antigravity-cli", "antigravity-oauth-token"), 0o700); err != nil {
+		t.Fatalf("mkdir token path: %v", err)
+	}
+
 	cases := []struct {
 		name string
 		base []string
 		want []string
 	}{
 		{
-			name: "unset adds default",
-			base: []string{"PATH=/usr/bin", "HOME=/home/user"},
-			want: []string{"PATH=/usr/bin", "HOME=/home/user", forceFileTokenStorageEnv + "=1"},
+			name: "unset with token file adds default",
+			base: []string{"PATH=/usr/bin", "HOME=" + homeWithToken},
+			want: []string{"PATH=/usr/bin", "HOME=" + homeWithToken, forceFileTokenStorageEnv + "=1"},
 		},
 		{
-			name: "empty base adds default",
+			name: "unset without token file stays unset",
+			base: []string{"PATH=/usr/bin", "HOME=" + homeWithoutToken},
+			want: []string{"PATH=/usr/bin", "HOME=" + homeWithoutToken},
+		},
+		{
+			name: "unset with directory at token path stays unset",
+			base: []string{"PATH=/usr/bin", "HOME=" + homeWithDir},
+			want: []string{"PATH=/usr/bin", "HOME=" + homeWithDir},
+		},
+		{
+			name: "unset without home stays unset",
+			base: []string{"PATH=/usr/bin"},
+			want: []string{"PATH=/usr/bin"},
+		},
+		{
+			name: "empty base stays unset",
 			base: nil,
-			want: []string{forceFileTokenStorageEnv + "=1"},
+			want: []string{},
 		},
 		{
-			name: "preserves zero",
-			base: []string{"PATH=/usr/bin", forceFileTokenStorageEnv + "=0"},
-			want: []string{"PATH=/usr/bin", forceFileTokenStorageEnv + "=0"},
+			name: "preserves zero with token file",
+			base: []string{"PATH=/usr/bin", "HOME=" + homeWithToken, forceFileTokenStorageEnv + "=0"},
+			want: []string{"PATH=/usr/bin", "HOME=" + homeWithToken, forceFileTokenStorageEnv + "=0"},
+		},
+		{
+			name: "preserves zero without token file",
+			base: []string{"PATH=/usr/bin", "HOME=" + homeWithoutToken, forceFileTokenStorageEnv + "=0"},
+			want: []string{"PATH=/usr/bin", "HOME=" + homeWithoutToken, forceFileTokenStorageEnv + "=0"},
 		},
 		{
 			name: "preserves empty string",
-			base: []string{"PATH=/usr/bin", forceFileTokenStorageEnv + "="},
-			want: []string{"PATH=/usr/bin", forceFileTokenStorageEnv + "="},
+			base: []string{"PATH=/usr/bin", "HOME=" + homeWithToken, forceFileTokenStorageEnv + "="},
+			want: []string{"PATH=/usr/bin", "HOME=" + homeWithToken, forceFileTokenStorageEnv + "="},
 		},
 		{
 			name: "preserves existing one",
-			base: []string{forceFileTokenStorageEnv + "=1", "PATH=/usr/bin"},
-			want: []string{forceFileTokenStorageEnv + "=1", "PATH=/usr/bin"},
+			base: []string{forceFileTokenStorageEnv + "=1", "HOME=" + homeWithToken, "PATH=/usr/bin"},
+			want: []string{forceFileTokenStorageEnv + "=1", "HOME=" + homeWithToken, "PATH=/usr/bin"},
 		},
 		{
 			name: "preserves custom value",
-			base: []string{forceFileTokenStorageEnv + "=false"},
-			want: []string{forceFileTokenStorageEnv + "=false"},
+			base: []string{forceFileTokenStorageEnv + "=false", "HOME=" + homeWithToken},
+			want: []string{forceFileTokenStorageEnv + "=false", "HOME=" + homeWithToken},
 		},
 	}
 
@@ -55,6 +95,9 @@ func TestRoundEnv(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			orig := append([]string(nil), tc.base...)
 			got := roundEnv(tc.base)
+			if len(got) == 0 && len(tc.want) == 0 {
+				return
+			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("roundEnv(%v) got %v, want %v", tc.base, got, tc.want)
 			}
@@ -138,28 +181,56 @@ func TestRoundChildEnvironmentAndArgs(t *testing.T) {
 	cases := []struct {
 		name      string
 		role      string
+		tokenFile bool
 		preset    bool
 		presetVal string
 		wantEntry string
 	}{
 		{
-			name:      "unset shape",
+			name:      "unset shape with token file",
 			role:      executor.RoleShape,
+			tokenFile: true,
 			wantEntry: forceFileTokenStorageEnv + "=1",
 		},
 		{
-			name:      "unset build",
+			name:      "unset build with token file",
 			role:      executor.RoleBuild,
+			tokenFile: true,
 			wantEntry: forceFileTokenStorageEnv + "=1",
 		},
 		{
-			name:      "unset review",
+			name:      "unset review with token file",
 			role:      executor.RoleReview,
+			tokenFile: true,
 			wantEntry: forceFileTokenStorageEnv + "=1",
 		},
 		{
-			name:      "preset zero",
+			name:      "unset shape without token file",
 			role:      executor.RoleShape,
+			tokenFile: false,
+		},
+		{
+			name:      "unset build without token file",
+			role:      executor.RoleBuild,
+			tokenFile: false,
+		},
+		{
+			name:      "unset review without token file",
+			role:      executor.RoleReview,
+			tokenFile: false,
+		},
+		{
+			name:      "preset zero with token file",
+			role:      executor.RoleShape,
+			tokenFile: true,
+			preset:    true,
+			presetVal: "0",
+			wantEntry: forceFileTokenStorageEnv + "=0",
+		},
+		{
+			name:      "preset zero without token file",
+			role:      executor.RoleShape,
+			tokenFile: false,
 			preset:    true,
 			presetVal: "0",
 			wantEntry: forceFileTokenStorageEnv + "=0",
@@ -167,6 +238,7 @@ func TestRoundChildEnvironmentAndArgs(t *testing.T) {
 		{
 			name:      "preset empty",
 			role:      executor.RoleShape,
+			tokenFile: true,
 			preset:    true,
 			presetVal: "",
 			wantEntry: forceFileTokenStorageEnv + "=",
@@ -176,6 +248,10 @@ func TestRoundChildEnvironmentAndArgs(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			workDir := t.TempDir()
+			homeDir := t.TempDir()
+			if tc.tokenFile {
+				writeTokenFile(t, homeDir)
+			}
 			capturePath := filepath.Join(t.TempDir(), "capture.json")
 			t.Setenv("PATH", binDir)
 			t.Setenv("FAKE_AGY_CAPTURE", capturePath)
@@ -190,7 +266,7 @@ func TestRoundChildEnvironmentAndArgs(t *testing.T) {
 				}
 			}
 
-			t.Setenv("HOME", t.TempDir())
+			t.Setenv("HOME", homeDir)
 			wantArgs := baselineArgs
 			if tc.role != executor.RoleShape {
 				wantArgs = slices.Insert(slices.Clone(baselineArgs), slices.Index(baselineArgs, "-p=")+1, "--disable-slash-commands", "--agent", "kogen-"+tc.role)
@@ -227,7 +303,7 @@ func TestRoundChildEnvironmentAndArgs(t *testing.T) {
 			}
 
 			wantEnv := append([]string(nil), parentEnv...)
-			if !tc.preset {
+			if !tc.preset && tc.wantEntry != "" {
 				wantEnv = append(wantEnv, tc.wantEntry)
 			}
 			gotEnv := append([]string(nil), cap.Env...)
@@ -236,8 +312,16 @@ func TestRoundChildEnvironmentAndArgs(t *testing.T) {
 			if !reflect.DeepEqual(gotEnv, wantEnv) {
 				t.Fatalf("env got %v, want %v", gotEnv, wantEnv)
 			}
-			if !slices.Contains(gotEnv, tc.wantEntry) {
-				t.Fatalf("env missing %q: got %v", tc.wantEntry, gotEnv)
+			if tc.wantEntry != "" {
+				if !slices.Contains(gotEnv, tc.wantEntry) {
+					t.Fatalf("env missing %q: got %v", tc.wantEntry, gotEnv)
+				}
+			} else {
+				for _, kv := range gotEnv {
+					if strings.HasPrefix(kv, forceFileTokenStorageEnv+"=") {
+						t.Fatalf("env unexpectedly contains %q: got %v", kv, gotEnv)
+					}
+				}
 			}
 		})
 	}

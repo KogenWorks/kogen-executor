@@ -2321,6 +2321,14 @@ func buildSteps() map[string]stepFn {
 			w.agyState = w.t.TempDir()
 			w.agyHome = w.t.TempDir()
 			w.agyCheckout = w.t.TempDir()
+			tokenDir := filepath.Join(w.agyHome, ".gemini", "antigravity-cli")
+			if err := os.MkdirAll(tokenDir, 0o700); err != nil {
+				w.t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(tokenDir, "antigravity-oauth-token"), []byte("x"), 0o600); err != nil {
+				w.t.Fatal(err)
+			}
+			w.t.Setenv("HOME", w.agyHome)
 			w.t.Setenv("PATH", w.bins.agyBinDir+":"+w.bins.origPath)
 			w.t.Setenv("SPEC_AGY_STATE", w.agyState)
 			w.t.Setenv("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "")
