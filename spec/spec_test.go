@@ -890,8 +890,8 @@ func buildSteps() map[string]stepFn {
 			w.hintedOnce = agent.WithOriginHint(refused)
 			w.hintedTwice = agent.WithOriginHint(w.hintedOnce)
 			w.hintedOther = agent.WithOriginHint(sys.Fail("provider", "refused", "invalid key", 1))
-			if other := agent.WithOriginHint(sys.Fail("candidate", "refused", "saved key belongs to https://other.test", 1)); slices.Contains(other.Lines, agent.OriginRelogin) {
-				w.t.Fatalf("hinted a non-provider error: %#v", other)
+			if other := sys.Fail("candidate", "refused", "saved key belongs to https://other.test", 1); agent.WithOriginHint(other) != other {
+				w.t.Fatalf("changed a non-provider error: %#v", other)
 			}
 			w.hintedNonRefused = agent.WithOriginHint(sys.Fail("provider", "unavailable", "saved key belongs to https://other.test", 1))
 		},
@@ -935,12 +935,12 @@ func buildSteps() map[string]stepFn {
 				w.t.Fatalf("other_err modified: %#v", oe.ProviderFailure)
 			}
 		},
-		`WithOriginHint appends OriginRelogin once on cross-origin key refusals`: func(w *world) {
-			if !slices.Contains(w.hintedOnce.Lines, agent.OriginRelogin) {
-				w.t.Fatalf("missing origin hint: %#v", w.hintedOnce.Lines)
+		`WithOriginHint leaves cross-origin key refusals unchanged with empty OriginRelogin`: func(w *world) {
+			if agent.OriginRelogin != "" {
+				w.t.Fatalf("OriginRelogin=%q want empty", agent.OriginRelogin)
 			}
-			if len(w.hintedTwice.Lines) != len(w.hintedOnce.Lines) {
-				w.t.Fatalf("origin hint duplicated: %#v", w.hintedTwice.Lines)
+			if len(w.hintedOnce.Lines) != 0 || len(w.hintedTwice.Lines) != 0 {
+				w.t.Fatalf("cross-origin refusal got hint: %#v / %#v", w.hintedOnce.Lines, w.hintedTwice.Lines)
 			}
 			if len(w.hintedOther.Lines) != 0 || len(w.hintedNonRefused.Lines) != 0 {
 				w.t.Fatalf("unrelated error got hint: %#v / %#v", w.hintedOther.Lines, w.hintedNonRefused.Lines)

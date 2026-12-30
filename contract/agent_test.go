@@ -60,21 +60,20 @@ func TestAgentPrompts(t *testing.T) {
 
 func TestWithOriginHint(t *testing.T) {
 	t.Parallel()
-	const src = "(kogen cli/compatible_login_test.go)"
-	eq(t, "agent.OriginRelogin text "+src, agent.OriginRelogin, "log in again for that origin with: kogen provider login openai-compatible")
+	eq(t, "agent.OriginRelogin text", agent.OriginRelogin, "")
 	refused := sys.Fail("provider", "refused", "the saved key belongs to https://a.example, not https://b.example", 1)
-	hinted := agent.WithOriginHint(refused)
-	deepEq(t, "agent.WithOriginHint appends OriginRelogin to provider/refused with ` key belongs to ` "+src, hinted.Lines, []string{agent.OriginRelogin})
-	eq(t, "agent.WithOriginHint keeps the class, reason and detail "+src, hinted.Class+"/"+hinted.Reason+": "+hinted.Detail, refused.Class+"/"+refused.Reason+": "+refused.Detail)
+	if got := agent.WithOriginHint(refused); got != refused {
+		t.Errorf("agent.WithOriginHint changed provider/refused: got %+v, want %+v", got, refused)
+	}
 	for name, e := range map[string]*sys.Error{
 		"another reason":  sys.Fail("provider", "unavailable", "the saved key belongs to x", 1),
 		"another class":   sys.Fail("executor", "refused", "the saved key belongs to x", 1),
 		"another detail":  sys.Fail("provider", "refused", "no key", 1),
-		"already hinted":  {Class: "provider", Reason: "refused", Detail: "the saved key belongs to x", Lines: []string{agent.OriginRelogin}},
+		"existing line":   {Class: "provider", Reason: "refused", Detail: "the saved key belongs to x", Lines: []string{"existing"}},
 		"a hint-free nil": nil,
 	} {
 		if got := agent.WithOriginHint(e); got != e {
-			t.Errorf("agent.WithOriginHint changes %s %s: %+v", name, src, got)
+			t.Errorf("agent.WithOriginHint changes %s: %+v", name, got)
 		}
 	}
 }

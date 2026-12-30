@@ -17,9 +17,8 @@ func TestRequestBodies(t *testing.T) {
 	const path = "testdata/loop_knobs_golden.json"
 	const consumers = "kogen cli/research_removal_test.go and cli/testdata/loop_knobs_golden.json"
 	roles := map[string]provider.Role{
-		"chatgpt":           {Provider: "chatgpt", Model: "gpt-6.1-sol", Effort: "high"},
-		"anthropic":         {Provider: "anthropic", Model: "claude-opus-5-5", Effort: "high"},
-		"openai-compatible": {Provider: "openai-compatible", Model: "m", Effort: "default", BaseURL: "http://127.0.0.1:1/v1"},
+		"chatgpt":   {Provider: "chatgpt", Model: "gpt-6.1-sol", Effort: "high"},
+		"anthropic": {Provider: "anthropic", Model: "claude-opus-5-5", Effort: "high"},
 	}
 	got := make(map[string]string, len(roles))
 	for name, role := range roles {

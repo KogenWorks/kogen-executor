@@ -54,8 +54,8 @@ func TestBudgetRoleConstants(t *testing.T) {
 // TestNameBudgetExpiryNamesTheTenMinuteExpiry holds that only the ten-minute expiry is renamed:
 // other durations, classes and reasons pass unchanged.
 func TestNameBudgetExpiryNamesTheTenMinuteExpiry(t *testing.T) {
-	got := NameBudgetExpiry(sys.Fail("provider", "unavailable", "SuperGrok response wait exceeded 10m0s", 4), 10*time.Minute).(*sys.Error)
-	if got.Class != "provider" || got.Reason != "unavailable" || got.Exit != 4 || got.Detail != "SuperGrok response wait exceeded 10 minutes" {
+	got := NameBudgetExpiry(sys.Fail("provider", "unavailable", "ChatGPT response wait exceeded 10m0s", 4), 10*time.Minute).(*sys.Error)
+	if got.Class != "provider" || got.Reason != "unavailable" || got.Exit != 4 || got.Detail != "ChatGPT response wait exceeded 10 minutes" {
 		t.Fatalf("%+v", got)
 	}
 	for _, c := range []struct {

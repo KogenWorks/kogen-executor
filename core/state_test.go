@@ -4,7 +4,9 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/KogenAI/kogen-coordinator/project"
 	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-loop/provider"
 )
 
 func costOf(v float64) *float64 { return &v }
@@ -113,5 +115,22 @@ func TestExecutorUsagePlusState(t *testing.T) {
 				t.Fatalf("State = %q, want %q", got.State, c.want)
 			}
 		})
+	}
+}
+
+func TestProviderRoleDropsBaseURL(t *testing.T) {
+	got := ProviderRole(project.Role{
+		Provider: "chatgpt",
+		Model:    "gpt-6.1-sol",
+		Effort:   "high",
+		BaseURL:  "http://127.0.0.1:9999/v1",
+	})
+	want := provider.Role{
+		Provider: "chatgpt",
+		Model:    "gpt-6.1-sol",
+		Effort:   "high",
+	}
+	if got != want {
+		t.Fatalf("ProviderRole = %+v, want %+v", got, want)
 	}
 }

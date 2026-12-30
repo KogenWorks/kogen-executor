@@ -33,7 +33,7 @@ Feature: Executor v2 contract and shared helpers
     When BudgetEvent, ClassifyResponseFailure, and WithOriginHint run
     Then BudgetEvent reports 10 minutes after ApplyBuildReview and 30 minutes by default
     And ClassifyResponseFailure distinguishes response_budget_expired, stream_idle_expired, and transport_failure with observations while ignoring other budgets
-    And WithOriginHint appends OriginRelogin once on cross-origin key refusals
+    And WithOriginHint leaves cross-origin key refusals unchanged with empty OriginRelogin
 
   Scenario: Agent shared prompts, template rendering, and generic tool definitions work consistently
     Given the TestingRules prompt name, a template with known and unknown placeholders, and generic tool names

@@ -18,7 +18,7 @@
 ## Build/Review response budget and origin hints
 - `agent.ApplyBuildReview` sets the 10-minute `BuildReviewBudget` (`agent.BudgetEvent` reports `"10 minutes"` versus `"30 minutes"` by default).
 - `agent.ClassifyResponseFailure` classifies `provider/unavailable` errors at `BuildReviewBudget` into `response_budget_expired` (naming whether stream bytes were received on budget expiry), `stream_idle_expired`, or `transport_failure` with last-attempt observations, leaving other budgets and errors unchanged.
-- `agent.WithOriginHint` appends `agent.OriginRelogin` once on `provider/refused` errors whose detail contains `" key belongs to "`.
+- `agent.OriginRelogin` is empty and `agent.WithOriginHint` returns errors unchanged without suggesting a removed provider login.
 
 ## Shared prompts and generic tool definitions
 - `agent.Prompt(agent.TestingRules)` returns the shared testing rules matching `agent.Names()`, `agent.Render` substitutes `{{key}}` placeholders while leaving unknown keys unchanged, and `agent.Defs` returns generic tool definitions for requested names.

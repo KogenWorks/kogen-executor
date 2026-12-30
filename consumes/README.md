@@ -11,9 +11,9 @@ not just the imported package names. Tests use local synthetic data and Git.
 | Consumer source | Producer item and consumed fields/methods | Assertion |
 | --- | --- | --- |
 | agent/git.go | coordinator/git Repo, Run, Result Stdout/Stderr/Status, Head, Tree | coordinator TestGitConsumption: success, command failure, forbidden command, empty/committed head, snapshot exclusion and empty start |
-| core/state.go | coordinator/project Role Provider/Model/Effort/BaseURL | coordinator TestRoleConsumption |
+| core/state.go | coordinator/project Role Provider/Model/Effort | coordinator TestRoleConsumption |
 | agent/budget.go | loop/provider Client.ResponseBudget, ResponseBudget | loop TestProviderConsumption: 30m and writable 10m |
-| core/state.go | loop/provider Role Provider/Model/Effort/BaseURL, Name; Response Usage/Known; Usage and KnownUsage Input/Cached/Output/Reasoning | loop TestProviderConsumption: routing, fields and known/unknown counts |
+| core/state.go | loop/provider Role Provider/Model/Effort, Name; Response Usage/Known; Usage and KnownUsage Input/Cached/Output/Reasoning | loop TestProviderConsumption: routing, fields and known/unknown counts |
 | agent/budget.go, agent/origin_hint.go | loop/sys Error Class/Reason/Detail/Lines, copied error | loop TestSysConsumption: fields and lines |
 | core/util.go, executor/executor.go, executor/claudecode/session.go, executor/claudecode/stream.go | loop/sys Fail | loop TestSysConsumption: fields and text |
 | executor/claudecode/session.go, executor/conformance/conformance.go | loop/sys AsError | loop TestSysConsumption: wrapped and unrelated errors |
