@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/KogenAI/kogen-executor/executor"
 	"github.com/KogenAI/kogen-executor/executor/conformance"
@@ -122,6 +123,49 @@ func TestAdoptedVersionInstallsNothing(t *testing.T) {
 	if _, err := os.Lstat(RuntimeDir(opts.Home)); !os.IsNotExist(err) {
 		t.Errorf("compiled folder: got %v, want it absent", err)
 	}
+}
+
+func TestAdoptedVersionSlowAnswer(t *testing.T) {
+	t.Parallel()
+	h, opts := versionsHarness(t, fakeConfig{Script: oneRound(finishRound)}, adopted+"\n", adopted, adopted)
+	if err := os.RemoveAll(RuntimeDir(opts.Home)); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\necho " + "'" + adopted + "' \"$1\" >> '" + strings.ReplaceAll(filepath.Join(opts.Home, "calls"), "'", `'\''`) +
+		"'\nif [ \"$1\" = --version ]; then sleep 10; echo '" + adopted + " (Claude Code)'; exit; fi\nexec '" +
+		strings.ReplaceAll(mustExecutable(t), "'", `'\''`) + "' \"$@\"\n"
+	writeExecutable(t, versionPath(opts.Home, adopted), []byte(script), 0o755)
+	checkRuns(t, h, opts, adopted)
+}
+
+func TestAdoptedVersionNeverAnswers(t *testing.T) {
+	t.Parallel()
+	_, opts := versionsHarness(t, fakeConfig{Script: oneRound(finishRound)}, adopted+"\n", adopted, adopted)
+	if err := os.RemoveAll(RuntimeDir(opts.Home)); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then sleep 300; fi\n"
+	writeExecutable(t, versionPath(opts.Home, adopted), []byte(script), 0o755)
+	ex := New(opts)
+	ex.(*adapter).versionTimeout = 200 * time.Millisecond
+	start := time.Now()
+	got := ex.Describe().Version
+	elapsed := time.Since(start)
+	if got != "claude-code unknown" {
+		t.Errorf("Describe version: got %q, want %q", got, "claude-code unknown")
+	}
+	if elapsed >= 60*time.Second {
+		t.Errorf("Describe elapsed: got %v, want < 60s", elapsed)
+	}
+}
+
+func mustExecutable(t *testing.T) string {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return exe
 }
 
 func TestOnlyNewerCheckedVersionIsAdopted(t *testing.T) {

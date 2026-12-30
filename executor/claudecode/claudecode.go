@@ -45,7 +45,8 @@ const (
 	// killGrace is the wait between SIGTERM and SIGKILL of the process group.
 	killGrace = 5 * time.Second
 	// transcriptRetention is the default age policy for Claude Code session transcripts.
-	transcriptRetention = 24 * time.Hour
+	transcriptRetention    = 24 * time.Hour
+	describeVersionTimeout = time.Minute
 )
 
 // Options configure the adapter. The zero value is production-ready except HookCommand.
@@ -87,6 +88,7 @@ type adapter struct {
 	opts               Options
 	goos, goarch       string
 	killGrace          time.Duration
+	versionTimeout     time.Duration
 	streamCap          int64
 	downloadIdle       time.Duration
 	downloadHeader     time.Duration
@@ -102,7 +104,10 @@ type adapter struct {
 // Describe reports the executor's capabilities and exact version. It never fails: an
 // unreadable version is "claude-code unknown".
 func (a *adapter) Describe() executor.Descriptor {
-	const timeout = 15 * time.Second
+	timeout := a.versionTimeout
+	if timeout <= 0 {
+		timeout = describeVersionTimeout
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	_, v, adopted := a.adoptedRuntime(ctx)
 	cancel()
