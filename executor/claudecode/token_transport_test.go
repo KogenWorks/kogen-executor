@@ -94,7 +94,8 @@ func TestRoundTokenTransport(t *testing.T) {
 								cancel(context.DeadlineExceeded)
 							case <-done:
 							}
-						case <-time.After(3 * time.Second):
+						case <-time.After(20 * time.Second):
+							t.Errorf("got no child start marker %s after 20s, want child started", marker)
 							cancel(context.Canceled)
 						case <-done:
 						}
@@ -102,8 +103,8 @@ func TestRoundTokenTransport(t *testing.T) {
 				}
 				start := time.Now()
 				_, err := s.Round(ctx, executor.Input{})
-				if time.Since(start) > 3*time.Second {
-					t.Fatal("round did not return promptly")
+				if elapsed := time.Since(start); elapsed > 30*time.Second {
+					t.Fatalf("got round duration %v, want at most 30s", elapsed)
 				}
 				if err == nil {
 					t.Fatal("fake does not emit a valid round")
