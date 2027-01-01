@@ -1,0 +1,31 @@
+{
+  "correct": {
+    "files": {
+      "executor/claudecode/stopped_command_test.go": {
+        "patch": "--- a/executor/claudecode/stopped_command_test.go\n+++ b/executor/claudecode/stopped_command_test.go\n@@ -119,3 +119,16 @@\n \t\t}\n \t}\n }\n+\n+func stoppedChildPython(t *testing.T) string {\n+\tt.Helper()\n+\tout, err := exec.Command(\"python3\", \"-c\", \"import sys; print(sys.executable)\").Output()\n+\tif err != nil {\n+\t\tt.Fatalf(\"resolve python3 executable: %v\", err)\n+\t}\n+\tpy := strings.TrimSpace(string(out))\n+\tif py == \"\" {\n+\t\tt.Fatal(\"resolve python3 executable: got empty path\")\n+\t}\n+\treturn py\n+}\n@@ -229,6 +242,7 @@\n \tvar mu sync.Mutex\n \tvar events []map[string]any\n+\tpyBin := stoppedChildPython(t)\n \ts := startStandaloneClaudeSession(t,\n-\t\t`python3 \"$PY_SCRIPT\" \"$PID_FILE\" hang \"$MARKER_FILE\" \"`+marker+`\" \"Authorization: Bearer `+secret+`\"`,\n-\t\t[]string{\"PY_SCRIPT=\" + pyPath, \"PID_FILE=\" + pidFile, \"MARKER_FILE=\" + markerFile},\n+\t\t`\"$PY_BIN\" \"$PY_SCRIPT\" \"$PID_FILE\" hang \"$MARKER_FILE\" \"`+marker+`\" \"Authorization: Bearer `+secret+`\"`,\n+\t\t[]string{\"PY_BIN=\" + pyBin, \"PY_SCRIPT=\" + pyPath, \"PID_FILE=\" + pidFile, \"MARKER_FILE=\" + markerFile},\n \t\tfunc(ev map[string]any) {\n@@ -308,6 +322,7 @@\n \tvar mu sync.Mutex\n \tvar events []map[string]any\n+\tpyBin := stoppedChildPython(t)\n \ts := startStandaloneClaudeSession(t,\n-\t\t\"python3 \\\"$PY_SCRIPT\\\" \\\"$PID_FILE\\\" brief \\\"$MARKER_FILE\\\" brief-child-marker\\nstatus=$?\\nif [ \\\"$status\\\" -ne 0 ]; then exit \\\"$status\\\"; fi\",\n-\t\t[]string{\"PY_SCRIPT=\" + pyPath, \"PID_FILE=\" + pidFile, \"MARKER_FILE=\" + markerFile},\n+\t\t\"\\\"$PY_BIN\\\" \\\"$PY_SCRIPT\\\" \\\"$PID_FILE\\\" brief \\\"$MARKER_FILE\\\" brief-child-marker\\nstatus=$?\\nif [ \\\"$status\\\" -ne 0 ]; then exit \\\"$status\\\"; fi\",\n+\t\t[]string{\"PY_BIN=\" + pyBin, \"PY_SCRIPT=\" + pyPath, \"PID_FILE=\" + pidFile, \"MARKER_FILE=\" + markerFile},\n \t\tfunc(ev map[string]any) {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "TestStoppedChildDoesNotHangRound invokes bare python3",
+      "scenario": "Stopped child test completes under overridden HOME",
+      "step": "Then repair-main-210b541c: TestStoppedChildDoesNotHangRound passes in the claudecode package",
+      "files": {
+        "executor/claudecode/stopped_command_test.go": {
+          "patch": "--- a/executor/claudecode/stopped_command_test.go\n+++ b/executor/claudecode/stopped_command_test.go\n@@ -242,7 +242,6 @@\n \tvar mu sync.Mutex\n \tvar events []map[string]any\n-\tpyBin := stoppedChildPython(t)\n \ts := startStandaloneClaudeSession(t,\n-\t\t`\"$PY_BIN\" \"$PY_SCRIPT\" \"$PID_FILE\" hang \"$MARKER_FILE\" \"`+marker+`\" \"Authorization: Bearer `+secret+`\"`,\n-\t\t[]string{\"PY_BIN=\" + pyBin, \"PY_SCRIPT=\" + pyPath, \"PID_FILE=\" + pidFile, \"MARKER_FILE=\" + markerFile},\n+\t\t`python3 \"$PY_SCRIPT\" \"$PID_FILE\" hang \"$MARKER_FILE\" \"`+marker+`\" \"Authorization: Bearer `+secret+`\"`,\n+\t\t[]string{\"PY_SCRIPT=\" + pyPath, \"PID_FILE=\" + pidFile, \"MARKER_FILE=\" + markerFile},\n \t\tfunc(ev map[string]any) {\n"
+        }
+      }
+    },
+    {
+      "name": "TestBrieflyStoppedChildNotEnded invokes bare python3",
+      "scenario": "Briefly stopped child test completes under overridden HOME",
+      "step": "Then repair-main-210b541c: TestBrieflyStoppedChildNotEnded passes in the claudecode package",
+      "files": {
+        "executor/claudecode/stopped_command_test.go": {
+          "patch": "--- a/executor/claudecode/stopped_command_test.go\n+++ b/executor/claudecode/stopped_command_test.go\n@@ -322,7 +322,6 @@\n \tvar mu sync.Mutex\n \tvar events []map[string]any\n-\tpyBin := stoppedChildPython(t)\n \ts := startStandaloneClaudeSession(t,\n-\t\t\"\\\"$PY_BIN\\\" \\\"$PY_SCRIPT\\\" \\\"$PID_FILE\\\" brief \\\"$MARKER_FILE\\\" brief-child-marker\\nstatus=$?\\nif [ \\\"$status\\\" -ne 0 ]; then exit \\\"$status\\\"; fi\",\n-\t\t[]string{\"PY_BIN=\" + pyBin, \"PY_SCRIPT=\" + pyPath, \"PID_FILE=\" + pidFile, \"MARKER_FILE=\" + markerFile},\n+\t\t\"python3 \\\"$PY_SCRIPT\\\" \\\"$PID_FILE\\\" brief \\\"$MARKER_FILE\\\" brief-child-marker\\nstatus=$?\\nif [ \\\"$status\\\" -ne 0 ]; then exit \\\"$status\\\"; fi\",\n+\t\t[]string{\"PY_SCRIPT=\" + pyPath, \"PID_FILE=\" + pidFile, \"MARKER_FILE=\" + markerFile},\n \t\tfunc(ev map[string]any) {\n"
+        }
+      }
+    }
+  ]
+}

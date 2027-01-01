@@ -216,7 +216,21 @@ func startStandaloneClaudeSession(t *testing.T, body string, extraEnv []string, 
 	return s
 }
 
+func resolvePython3(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command("python3", "-c", "import sys; print(sys.executable)").Output()
+	if err != nil {
+		t.Fatalf("resolve python3 executable: %v", err)
+	}
+	py := strings.TrimSpace(string(out))
+	if py == "" {
+		t.Fatalf("got empty python3 executable path, want non-empty path")
+	}
+	return py
+}
+
 func TestStoppedChildDoesNotHangRound(t *testing.T) {
+	pyBin := resolvePython3(t)
 	pyPath := filepath.Join(t.TempDir(), "child.py")
 	if err := os.WriteFile(pyPath, []byte(claudeStoppedChildPy), 0o600); err != nil {
 		t.Fatal(err)
@@ -229,8 +243,8 @@ func TestStoppedChildDoesNotHangRound(t *testing.T) {
 	var mu sync.Mutex
 	var events []map[string]any
 	s := startStandaloneClaudeSession(t,
-		`python3 "$PY_SCRIPT" "$PID_FILE" hang "$MARKER_FILE" "`+marker+`" "Authorization: Bearer `+secret+`"`,
-		[]string{"PY_SCRIPT=" + pyPath, "PID_FILE=" + pidFile, "MARKER_FILE=" + markerFile},
+		`"$PY_BIN" "$PY_SCRIPT" "$PID_FILE" hang "$MARKER_FILE" "`+marker+`" "Authorization: Bearer `+secret+`"`,
+		[]string{"PY_BIN=" + pyBin, "PY_SCRIPT=" + pyPath, "PID_FILE=" + pidFile, "MARKER_FILE=" + markerFile},
 		func(ev map[string]any) {
 			mu.Lock()
 			events = append(events, ev)
@@ -298,6 +312,7 @@ func TestStoppedChildDoesNotHangRound(t *testing.T) {
 }
 
 func TestBrieflyStoppedChildNotEnded(t *testing.T) {
+	pyBin := resolvePython3(t)
 	pyPath := filepath.Join(t.TempDir(), "child.py")
 	if err := os.WriteFile(pyPath, []byte(claudeStoppedChildPy), 0o600); err != nil {
 		t.Fatal(err)
@@ -308,8 +323,8 @@ func TestBrieflyStoppedChildNotEnded(t *testing.T) {
 	var mu sync.Mutex
 	var events []map[string]any
 	s := startStandaloneClaudeSession(t,
-		"python3 \"$PY_SCRIPT\" \"$PID_FILE\" brief \"$MARKER_FILE\" brief-child-marker\nstatus=$?\nif [ \"$status\" -ne 0 ]; then exit \"$status\"; fi",
-		[]string{"PY_SCRIPT=" + pyPath, "PID_FILE=" + pidFile, "MARKER_FILE=" + markerFile},
+		"\"$PY_BIN\" \"$PY_SCRIPT\" \"$PID_FILE\" brief \"$MARKER_FILE\" brief-child-marker\nstatus=$?\nif [ \"$status\" -ne 0 ]; then exit \"$status\"; fi",
+		[]string{"PY_BIN=" + pyBin, "PY_SCRIPT=" + pyPath, "PID_FILE=" + pidFile, "MARKER_FILE=" + markerFile},
 		func(ev map[string]any) {
 			mu.Lock()
 			events = append(events, ev)
