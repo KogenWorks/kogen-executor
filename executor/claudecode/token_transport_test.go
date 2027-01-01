@@ -26,9 +26,7 @@ func TestLargeTokenPreflightRefusedBeforeStart(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "started")
 	bin := filepath.Join(dir, "child")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho started > "+marker+"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, bin, []byte("#!/bin/sh\necho started > "+marker+"\n"), 0700)
 	token := strings.Repeat("SYNTHETIC-token-transport ", 65536)
 	ctx := context.Background()
 	a := New(Options{Token: token}).(*adapter)
@@ -63,9 +61,7 @@ func TestRoundTokenTransport(t *testing.T) {
 					} else {
 						script += "if [ \"$CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR\" = 3 ]; then cat <&3 > " + filepath.Join(dir, "token") + "; fi\n"
 					}
-					if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-						t.Fatal(err)
-					}
+					writeExecutable(t, bin, []byte(script), 0700)
 				}
 				a := New(Options{Token: tc.token}).(*adapter)
 				a.killGrace = 10 * time.Millisecond
@@ -182,9 +178,7 @@ func TestTokenTransportSizeBoundary(t *testing.T) {
 			dir := t.TempDir()
 			output := filepath.Join(dir, "token")
 			bin := filepath.Join(dir, "child")
-			if err := os.WriteFile(bin, []byte("#!/bin/sh\ncat <&3 > "+output+"\n"), 0700); err != nil {
-				t.Fatal(err)
-			}
+			writeExecutable(t, bin, []byte("#!/bin/sh\ncat <&3 > "+output+"\n"), 0700)
 			token := strings.Repeat("x", size)
 			a := New(Options{Token: token}).(*adapter)
 			ctx := context.Background()

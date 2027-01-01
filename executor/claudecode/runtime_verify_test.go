@@ -38,9 +38,7 @@ func standIn(t *testing.T, size int64, mode os.FileMode) (*adapter, string) {
 		t.Fatal(err)
 	}
 	p := RuntimePath(home)
-	if err := os.WriteFile(p, []byte("#!/bin/sh\necho '"+Version+" (Claude Code)'\nexit\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, p, []byte("#!/bin/sh\necho '"+Version+" (Claude Code)'\nexit\n"), 0o700)
 	if err := os.Truncate(p, size); err != nil {
 		t.Fatal(err)
 	}
@@ -144,9 +142,7 @@ func TestVersionAnswerIsReusedOnlyForTheSameFile(t *testing.T) {
 	script := func(version string) []byte {
 		return []byte("#!/bin/sh\necho x >> '" + calls + "'\necho '" + version + " (Claude Code)'\nexit\n")
 	}
-	if err := os.WriteFile(p, script(Version), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, p, script(Version), 0o755)
 	runs := func() int {
 		b, _ := os.ReadFile(calls)
 		return strings.Count(string(b), "x")
@@ -166,16 +162,12 @@ func TestVersionAnswerIsReusedOnlyForTheSameFile(t *testing.T) {
 		before := runs()
 		switch change {
 		case "rename":
-			if err := os.WriteFile(p+".new", script("0.0.0"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			writeExecutable(t, p+".new", script("0.0.0"), 0o755)
 			if err := os.Rename(p+".new", p); err != nil {
 				t.Fatal(err)
 			}
 		case "rewrite":
-			if err := os.WriteFile(p, script("0.0.1"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			writeExecutable(t, p, script("0.0.1"), 0o755)
 		}
 		if got := a.Describe().Version; strings.Contains(got, Version) || runs() != before+1 {
 			t.Fatalf("%s: version %q after %d runs (was %d)", change, got, runs(), before)

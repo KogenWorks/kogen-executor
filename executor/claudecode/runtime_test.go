@@ -321,9 +321,7 @@ func TestInstalledRuntimeIsNeverReplaced(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := script("2.1.314 (Claude Code)", filepath.Join(t.TempDir(), "runs"))
-	if err := os.WriteFile(RuntimePath(home), other, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, RuntimePath(home), other, 0o755)
 	if err := installer(home, nil).ensureRuntime(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -340,9 +338,7 @@ func TestOlderVersionDirectoryIsUntouched(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(old), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(old, []byte("old"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, old, []byte("old"), 0o755)
 	if err := installer(home, nil).ensureRuntime(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -431,9 +427,7 @@ func TestUnusableRuntimeEntries(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "empty":
-				if err := os.WriteFile(p, nil, 0755); err != nil {
-					t.Fatal(err)
-				}
+				writeExecutable(t, p, nil, 0755)
 			case "not executable":
 				if err := os.WriteFile(p, []byte("keep"), 0644); err != nil {
 					t.Fatal(err)

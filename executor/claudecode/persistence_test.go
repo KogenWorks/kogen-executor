@@ -187,9 +187,7 @@ func TestFinalPersistenceFailures(t *testing.T) {
 				t.Fatal(err)
 			}
 			script := "#!/bin/sh\nread _ <'" + gate + "'\nprintf x >&2\nexec '" + ss.bin + "' \"$@\"\n"
-			if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
+			writeExecutable(t, wrapper, []byte(script), 0700)
 			ss.bin = wrapper
 			// The artifact is a FIFO. The session's open waits for a reader; once a reader has
 			// opened and closed it, every write fails with EPIPE. Only then is the wrapper
@@ -240,9 +238,7 @@ func TestStderrWriteFailureCountsEveryByte(t *testing.T) {
 	ss := s.(*session)
 	wrapper := filepath.Join(t.TempDir(), "wrapper")
 	script := "#!/bin/sh\nhead -c 1048576 /dev/zero >&2\nexec '" + ss.bin + "' \"$@\"\n"
-	if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, wrapper, []byte(script), 0700)
 	ss.bin = wrapper
 	if err := os.Symlink("/dev/full", filepath.Join(h.task.Dir, "round-1.stderr")); err != nil {
 		t.Fatal(err)
@@ -272,9 +268,7 @@ func TestSuccessfulStderrEvidenceBytes(t *testing.T) {
 	ss := s.(*session)
 	wrapper := filepath.Join(t.TempDir(), "wrapper")
 	script := "#!/bin/sh\nprintf 'before synthetic-secret after' >&2\nexec '" + ss.bin + "' \"$@\"\n"
-	if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, wrapper, []byte(script), 0700)
 	ss.bin = wrapper
 	if _, err := s.Round(context.Background(), executor.Input{}); err != nil {
 		t.Fatal(err)
@@ -343,9 +337,7 @@ func TestRoundFailureOutranksPersistenceFailure(t *testing.T) {
 			ss := s.(*session)
 			wrapper := filepath.Join(t.TempDir(), "wrapper")
 			script := "#!/bin/sh\nprintf x >&2\nexec '" + ss.bin + "' \"$@\"\n"
-			if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
+			writeExecutable(t, wrapper, []byte(script), 0700)
 			ss.bin = wrapper
 			if err := os.Symlink("/dev/full", filepath.Join(h.task.Dir, "round-1.stderr")); err != nil {
 				t.Fatal(err)

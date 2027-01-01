@@ -80,9 +80,7 @@ func replayQuintSessionPath(t *testing.T, states []quintReplayState) {
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 	wrapper := filepath.Join(scratch, "record-launch")
 	scriptText := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$$\" >> %s || exit 72\nexec %s \"$@\"\n", quote(log), quote(s.bin))
-	if err := os.WriteFile(wrapper, []byte(scriptText), 0700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, wrapper, []byte(scriptText), 0700)
 	s.bin = wrapper
 	pids := func() []int {
 		t.Helper()

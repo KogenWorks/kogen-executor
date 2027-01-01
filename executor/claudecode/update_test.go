@@ -325,9 +325,7 @@ func dailySetup(t *testing.T, latest, harness string, cfg *candidateStandIn) (*r
 		t.Fatal(err)
 	}
 	compiled := strings.Replace(string(r.binary), strings.TrimSpace(latest), Version, 1)
-	if err := os.WriteFile(RuntimePath(opts.Home), []byte(compiled), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, RuntimePath(opts.Home), []byte(compiled), 0o755)
 	if harness != "" {
 		if err := os.WriteFile(filepath.Join(Root(opts.Home), "harness.json"), []byte(harness), 0o600); err != nil {
 			t.Fatal(err)

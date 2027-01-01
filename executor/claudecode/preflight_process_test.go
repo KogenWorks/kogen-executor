@@ -31,9 +31,7 @@ func TestPreflightStopsOwnedChildren(t *testing.T) {
 			} else {
 				script += "echo '" + Version + " (Claude Code)'\n"
 			}
-			if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			writeExecutable(t, binary, []byte(script), 0o700)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			a := New(Options{}).(*adapter)
