@@ -1,0 +1,49 @@
+{
+  "correct": {
+    "files": {
+      "thinking/clear_tool_uses.go": "package thinking\n\nimport (\n\t\"maps\"\n\t\"slices\"\n\n\t\"github.com/KogenAI/kogen-executor/executor\"\n)\n\nconst ClearedToolResult = \"[cleared]\"\n\nfunc ClearToolUses(role string, items []any, keep int) []any {\n\tif role != executor.RoleBuild {\n\t\treturn items\n\t}\n\ttotal := 0\n\tfor _, it := range items {\n\t\tm, _ := it.(map[string]any)\n\t\tam, ok := m[\"anthropic_message\"].(map[string]any)\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tblocks, _ := am[\"content\"].([]any)\n\t\tfor _, bl := range blocks {\n\t\t\tif bm, _ := bl.(map[string]any); bm[\"type\"] == \"tool_result\" {\n\t\t\t\ttotal++\n\t\t\t}\n\t\t}\n\t}\n\tstale := total - keep\n\tif stale <= 0 {\n\t\treturn slices.Clone(items)\n\t}\n\tout := make([]any, len(items))\n\tremaining := stale\n\tfor i, it := range items {\n\t\tout[i] = it\n\t\tif remaining == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tm, _ := it.(map[string]any)\n\t\tam, ok := m[\"anthropic_message\"].(map[string]any)\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tblocks, _ := am[\"content\"].([]any)\n\t\tchanged := false\n\t\tvar newBlocks []any\n\t\tfor j, bl := range blocks {\n\t\t\tif remaining == 0 {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\tbm, _ := bl.(map[string]any)\n\t\t\tif bm[\"type\"] != \"tool_result\" {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !changed {\n\t\t\t\tnewBlocks = slices.Clone(blocks)\n\t\t\t\tchanged = true\n\t\t\t}\n\t\t\tnb := maps.Clone(bm)\n\t\t\tnb[\"content\"] = ClearedToolResult\n\t\t\tnewBlocks[j] = nb\n\t\t\tremaining--\n\t\t}\n\t\tif changed {\n\t\t\tmsg := maps.Clone(am)\n\t\t\tmsg[\"content\"] = newBlocks\n\t\t\titem := maps.Clone(m)\n\t\t\titem[\"anthropic_message\"] = msg\n\t\t\tout[i] = item\n\t\t}\n\t}\n\treturn out\n}\n"
+    }
+  },
+  "wrong": [
+    {
+      "name": "does not clear stale tool results",
+      "scenario": "Build session clears stale tool results and keeps recent ones",
+      "step": "Then clear-tool-uses-late: the 3 oldest tool results are cleared to the cleared placeholder",
+      "files": {
+        "thinking/clear_tool_uses.go": "package thinking\n\nconst ClearedToolResult = \"[cleared]\"\n\nfunc ClearToolUses(role string, items []any, keep int) []any {\n\treturn items\n}\n"
+      }
+    },
+    {
+      "name": "clears non-build roles too",
+      "scenario": "Non-build session preserves all tool results unchanged",
+      "step": "Then clear-tool-uses-late: all 5 tool results retain their original content for both roles",
+      "files": {
+        "thinking/clear_tool_uses.go": "package thinking\n\nimport (\n\t\"maps\"\n\t\"slices\"\n)\n\nconst ClearedToolResult = \"[cleared]\"\n\nfunc ClearToolUses(role string, items []any, keep int) []any {\n\ttotal := 0\n\tfor _, it := range items {\n\t\tm, _ := it.(map[string]any)\n\t\tam, ok := m[\"anthropic_message\"].(map[string]any)\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tblocks, _ := am[\"content\"].([]any)\n\t\tfor _, bl := range blocks {\n\t\t\tif bm, _ := bl.(map[string]any); bm[\"type\"] == \"tool_result\" {\n\t\t\t\ttotal++\n\t\t\t}\n\t\t}\n\t}\n\tstale := total - keep\n\tif stale <= 0 {\n\t\treturn slices.Clone(items)\n\t}\n\tout := make([]any, len(items))\n\tremaining := stale\n\tfor i, it := range items {\n\t\tout[i] = it\n\t\tif remaining == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tm, _ := it.(map[string]any)\n\t\tam, ok := m[\"anthropic_message\"].(map[string]any)\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tblocks, _ := am[\"content\"].([]any)\n\t\tchanged := false\n\t\tvar newBlocks []any\n\t\tfor j, bl := range blocks {\n\t\t\tif remaining == 0 {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\tbm, _ := bl.(map[string]any)\n\t\t\tif bm[\"type\"] != \"tool_result\" {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !changed {\n\t\t\t\tnewBlocks = slices.Clone(blocks)\n\t\t\t\tchanged = true\n\t\t\t}\n\t\t\tnb := maps.Clone(bm)\n\t\t\tnb[\"content\"] = ClearedToolResult\n\t\t\tnewBlocks[j] = nb\n\t\t\tremaining--\n\t\t}\n\t\tif changed {\n\t\t\tmsg := maps.Clone(am)\n\t\t\tmsg[\"content\"] = newBlocks\n\t\t\titem := maps.Clone(m)\n\t\t\titem[\"anthropic_message\"] = msg\n\t\t\tout[i] = item\n\t\t}\n\t}\n\treturn out\n}\n"
+      }
+    },
+    {
+      "name": "drops stale tool_result blocks instead of clearing content",
+      "scenario": "Build session clears stale tool results and keeps recent ones",
+      "step": "Then clear-tool-uses-late: the 3 oldest tool results are cleared to the cleared placeholder",
+      "files": {
+        "thinking/clear_tool_uses.go": "package thinking\n\nimport (\n\t\"maps\"\n\t\"slices\"\n\n\t\"github.com/KogenAI/kogen-executor/executor\"\n)\n\nconst ClearedToolResult = \"[cleared]\"\n\nfunc ClearToolUses(role string, items []any, keep int) []any {\n\tif role != executor.RoleBuild {\n\t\treturn items\n\t}\n\ttotal := 0\n\tfor _, it := range items {\n\t\tm, _ := it.(map[string]any)\n\t\tam, ok := m[\"anthropic_message\"].(map[string]any)\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tblocks, _ := am[\"content\"].([]any)\n\t\tfor _, bl := range blocks {\n\t\t\tif bm, _ := bl.(map[string]any); bm[\"type\"] == \"tool_result\" {\n\t\t\t\ttotal++\n\t\t\t}\n\t\t}\n\t}\n\tstale := total - keep\n\tif stale <= 0 {\n\t\treturn slices.Clone(items)\n\t}\n\tout := make([]any, len(items))\n\tremaining := stale\n\tfor i, it := range items {\n\t\tout[i] = it\n\t\tif remaining == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tm, _ := it.(map[string]any)\n\t\tam, ok := m[\"anthropic_message\"].(map[string]any)\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tblocks, _ := am[\"content\"].([]any)\n\t\tkept := make([]any, 0, len(blocks))\n\t\tchanged := false\n\t\tfor _, bl := range blocks {\n\t\t\tbm, _ := bl.(map[string]any)\n\t\t\tif remaining > 0 && bm[\"type\"] == \"tool_result\" {\n\t\t\t\tremaining--\n\t\t\t\tchanged = true\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tkept = append(kept, bl)\n\t\t}\n\t\tif changed {\n\t\t\tmsg := maps.Clone(am)\n\t\t\tmsg[\"content\"] = kept\n\t\t\titem := maps.Clone(m)\n\t\t\titem[\"anthropic_message\"] = msg\n\t\t\tout[i] = item\n\t\t}\n\t}\n\treturn out\n}\n"
+      }
+    },
+    {
+      "name": "mutates input conversation in place",
+      "scenario": "Build session clears stale tool results and keeps recent ones",
+      "step": "And clear-tool-uses-late: the original input conversation is not mutated",
+      "files": {
+        "thinking/clear_tool_uses.go": "package thinking\n\nimport \"github.com/KogenAI/kogen-executor/executor\"\n\nconst ClearedToolResult = \"[cleared]\"\n\nfunc ClearToolUses(role string, items []any, keep int) []any {\n\tif role != executor.RoleBuild {\n\t\treturn items\n\t}\n\ttotal := 0\n\tfor _, it := range items {\n\t\tm, _ := it.(map[string]any)\n\t\tam, ok := m[\"anthropic_message\"].(map[string]any)\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tblocks, _ := am[\"content\"].([]any)\n\t\tfor _, bl := range blocks {\n\t\t\tif bm, _ := bl.(map[string]any); bm[\"type\"] == \"tool_result\" {\n\t\t\t\ttotal++\n\t\t\t}\n\t\t}\n\t}\n\tstale := total - keep\n\tif stale <= 0 {\n\t\treturn items\n\t}\n\tremaining := stale\n\tfor _, it := range items {\n\t\tif remaining == 0 {\n\t\t\tbreak\n\t\t}\n\t\tm, _ := it.(map[string]any)\n\t\tam, ok := m[\"anthropic_message\"].(map[string]any)\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tblocks, _ := am[\"content\"].([]any)\n\t\tfor _, bl := range blocks {\n\t\t\tif remaining == 0 {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\tif bm, _ := bl.(map[string]any); bm[\"type\"] == \"tool_result\" {\n\t\t\t\tbm[\"content\"] = ClearedToolResult\n\t\t\t\tremaining--\n\t\t\t}\n\t\t}\n\t}\n\treturn items\n}\n"
+      }
+    },
+    {
+      "name": "clears tool results even when total is within keep",
+      "scenario": "Build session within keep count leaves all tool results intact",
+      "step": "Then clear-tool-uses-late: all 2 tool results retain their original content",
+      "files": {
+        "thinking/clear_tool_uses.go": "package thinking\n\nimport (\n\t\"maps\"\n\t\"slices\"\n\n\t\"github.com/KogenAI/kogen-executor/executor\"\n)\n\nconst ClearedToolResult = \"[cleared]\"\n\nfunc ClearToolUses(role string, items []any, keep int) []any {\n\tif role != executor.RoleBuild {\n\t\treturn items\n\t}\n\tout := make([]any, len(items))\n\tfor i, it := range items {\n\t\tout[i] = it\n\t\tm, _ := it.(map[string]any)\n\t\tam, ok := m[\"anthropic_message\"].(map[string]any)\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tblocks, _ := am[\"content\"].([]any)\n\t\tchanged := false\n\t\tvar newBlocks []any\n\t\tfor j, bl := range blocks {\n\t\t\tbm, _ := bl.(map[string]any)\n\t\t\tif bm[\"type\"] != \"tool_result\" {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !changed {\n\t\t\t\tnewBlocks = slices.Clone(blocks)\n\t\t\t\tchanged = true\n\t\t\t}\n\t\t\tnb := maps.Clone(bm)\n\t\t\tnb[\"content\"] = ClearedToolResult\n\t\t\tnewBlocks[j] = nb\n\t\t}\n\t\tif changed {\n\t\t\tmsg := maps.Clone(am)\n\t\t\tmsg[\"content\"] = newBlocks\n\t\t\titem := maps.Clone(m)\n\t\t\titem[\"anthropic_message\"] = msg\n\t\t\tout[i] = item\n\t\t}\n\t}\n\treturn out\n}\n"
+      }
+    }
+  ]
+}
