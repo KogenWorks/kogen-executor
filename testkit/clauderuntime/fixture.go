@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/KogenAI/kogen-executor/executor/claudecode"
@@ -67,7 +68,7 @@ func Install(t testing.TB, o Options) *Fixture {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(script(o)), 0o755); err != nil {
+	if err := writeExecutable(path, script(o)); err != nil {
 		t.Fatal(err)
 	}
 	// The runtime must have the pinned size of the platform, or the adapter refuses it; the
@@ -78,6 +79,12 @@ func Install(t testing.TB, o Options) *Fixture {
 		}
 	}
 	return &Fixture{Home: o.Home, State: o.State}
+}
+
+func writeExecutable(path, content string) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(path, []byte(content), 0o755)
 }
 
 // Prompt is the bytes the fake read from stdin in round n.
